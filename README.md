@@ -54,3 +54,14 @@
 
 ## Обновления
 Стабильные версии публикуются в разделе Releases. Перед обновлением сохраните `data/config.json` и `data/vision_config.json` (или не удаляйте папку `data`).
+
+## Лицензия и правовая информация
+Исходный код проекта распространяется по лицензии [PolyForm Noncommercial 1.0.0](LICENSE.md): использовать, изменять и распространять код можно в некоммерческих целях; продажа и коммерческое использование запрещены. Лицензия не предоставляет прав на игру, её материалы или товарные знаки Supercell.
+
+Brawl Stars и связанные с ней названия, изображения и материалы являются товарными знаками и/или объектами авторского права Supercell Oy. Все права защищены.
+
+Этот материал неофициальный и не одобрен Supercell. Дополнительно: [Supercell Fan Content Policy](https://www.supercell.com/fan-content-policy).
+
+> This material is unofficial and is not endorsed by Supercell. For more information see Supercell's Fan Content Policy: www.supercell.com/fan-content-policy.
+
+Подробнее о правах и сторонних компонентах — в [NOTICE.md](NOTICE.md).

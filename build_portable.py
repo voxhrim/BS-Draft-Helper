@@ -39,6 +39,8 @@ def main():
     os.makedirs(OUT)
 
     shutil.copy2(EXE, os.path.join(OUT, "BS Draft Helper.exe"))
+    for name in ("LICENSE.md", "NOTICE.md"):
+        shutil.copy2(os.path.join(ROOT, name), os.path.join(OUT, name))
     copy_tree(os.path.join(ROOT, "program"), os.path.join(OUT, "program"))
     copy_tree(os.path.join(ROOT, "web"), os.path.join(OUT, "web"))
     copy_tree(os.path.join(ROOT, "docs"), os.path.join(OUT, "docs"))
