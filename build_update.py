@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Сборка архива мягкого обновления BS Draft Helper.
 
-В архив попадают только update.bat, BS Draft Helper.exe и код приложения
-(program/, web/, docs/, maps/). Папки runtime/ и data/ не копируются, поэтому
+В архив попадают только update.bat, BS Draft Helper.exe, LICENSE.md, NOTICE.md
+и код приложения (program/, web/, docs/, maps/). Папки runtime/ и data/ не копируются, поэтому
 data/config.json с API-токеном, data/vision_config.json, логи и установленные
 pip-пакеты при обновлении не затрагиваются.
 
@@ -52,6 +52,8 @@ def main():
     bat_bytes = UPDATE_BAT.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
     (stage / "update.bat").write_bytes(bat_bytes)
     shutil.copy2(EXE, payload / "BS Draft Helper.exe")
+    for name in ("LICENSE.md", "NOTICE.md"):
+        shutil.copy2(ROOT / name, payload / name)
     for name in PAYLOAD_DIRS:
         shutil.copytree(ROOT / name, payload / name, ignore=ignore)
 
