@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BS Draft Helper</title>
+  <link rel="stylesheet" href="style.css?v=12" />
+</head>
+<body>
+  <div class="app">
+    <!-- TOP WINDOW: IN-GAME DRAFT REPLICA -->
+    <section class="top-window">
+      <header class="top-bar">
+        <div class="turn-status">
+          <div id="phaseBadge" class="phase-badge">BAN PHASE</div>
+          <div id="turnText" class="turn-text">Select 6 bans (0/6)</div>
+        </div>
+
+        <div class="center-search-wrap">
+          <div class="map-banner">
+            <div id="mapModeLabel" class="map-mode">MODE</div>
+            <input id="mapSearchInput" type="text" autocomplete="off" placeholder="Search map..." />
+            <div id="mapSuggestions" class="suggestions hidden"></div>
+          </div>
+          <div class="brawler-search-box">
+            <span class="search-label">BRAWLER</span>
+            <input id="brawlerSearchInput" class="search-input center-brawler-input" type="text" autocomplete="off" placeholder="RU / EN..." />
+          </div>
+        </div>
+
+        <div class="top-controls">
+          <button id="sortBtn" class="btn-chip">Power</button>
+          <button id="favFilterBtn" class="btn-icon" title="Favorites only">♥</button>
+          <button id="ownedFilterBtn" class="btn-icon" title="Available only">✓</button>
+          <button id="resetBtn" class="btn-icon danger" title="Reset draft">↻</button>
+          <button id="settingsBtn" class="btn-icon" title="Settings">⚙</button>
+        </div>
+      </header>
+
+      <div class="draft-body">
+        <!-- LEFT COLUMN: TEAMS -->
+        <aside class="teams-panel">
+          <div class="teams-toolbar">
+            <button id="firstPickBtn" class="coin-btn blue" title="First pick team"></button>
+            <button id="undoBtn" class="btn-icon teams-undo-btn" title="Undo (Ctrl+Z / Shift+Tab)">↶ ОТМЕНА</button>
+          </div>
+          <div class="blue-team" id="blueSlots"></div>
+          <div class="vs-divider">VS</div>
+          <div class="red-team" id="redSlots"></div>
+
+          <div class="phase-toggle-group teams-phase-group">
+            <button id="banPhaseBtn" class="btn-chip phase-btn ban-btn" title="Ban phase (Tab)">⊘ БАН</button>
+            <button id="pickPhaseBtn" class="btn-chip phase-btn pick-btn" title="Pick phase (Tab)">✓ ПИК</button>
+          </div>
+
+          <div class="ban-strip">
+            <div id="banStripLabel" class="ban-strip-label">BANS (0/6)</div>
+            <div id="banSlots" class="ban-slots"></div>
+          </div>
+        </aside>
+
+        <!-- RIGHT AREA: HORIZONTAL CLASS BLOCKS OR MY BRAWLER GUIDE -->
+        <main class="grid-viewport" id="gridViewport">
+          <div id="pickCompareView" class="pick-compare hidden"></div>
+          <div class="class-board" id="classBoard"></div>
+        </main>
+      </div>
+    </section>
+
+    <!-- BOTTOM WINDOW: RECOMMENDATION ENGINE -->
+    <section class="bottom-window">
+      <div class="rec-header">
+        <div class="rec-title-wrap">
+          <span id="recTitle" class="rec-title">RECOMMENDATIONS</span>
+          <span id="recContext" class="rec-context"></span>
+        </div>
+        <div class="rec-controls">
+          <button id="toggleGuideBtn" class="btn-chip accent hidden"></button>
+          <label class="inline-toggle">
+            <input type="checkbox" id="showAllRecsToggle" />
+            <span id="showAllRecsLabel">Show full meta</span>
+          </label>
+        </div>
+      </div>
+      <div class="rec-list" id="recList"></div>
+    </section>
+  </div>
+
+  <!-- SETTINGS MODAL -->
+  <div id="settingsModal" class="modal hidden">
+    <div class="modal-backdrop" id="modalBackdrop"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="settingsTitle">Settings</h2>
+        <button id="closeSettingsBtn" class="btn-icon">✕</button>
+      </div>
+      <div class="modal-tabs">
+        <button class="tab-btn active" data-tab="tabGeneral">General & API</button>
+        <button class="tab-btn" data-tab="tabMaps">Map Pool</button>
+        <button class="tab-btn" data-tab="tabFavorites">Favorites ♥</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- TAB 1: GENERAL & API -->
+        <div id="tabGeneral" class="tab-pane active">
+          <div class="settings-grid">
+            <div class="field-group">
+              <label id="lblPlayerTag">Player Tag</label>
+              <input id="cfgPlayerTag" type="text" placeholder="Тег игрока" />
+            </div>
+            <div class="field-group">
+              <label id="lblApiToken">API Token (optional if saved in config.json)</label>
+              <div class="inline-row token-input-row">
+                <input id="cfgApiToken" type="password" placeholder="Вставь токен или нажми «Создать токен»" autocomplete="off" spellcheck="false" />
+                <button id="createTokenBtn" class="btn-chip accent" type="button">Создать токен</button>
+              </div>
+            </div>
+            <div class="field-group">
+              <label id="lblAllowedIp">Allowed IP</label>
+              <div class="inline-row">
+                <input id="cfgAllowedIp" type="text" placeholder="Current IP" />
+                <button id="checkIpBtn" class="btn-chip">Check IP</button>
+              </div>
+            </div>
+            <div class="field-group">
+              <label id="lblSync">Profile Sync</label>
+              <div class="inline-row">
+                <button id="syncProfileBtn" class="btn-chip accent">Sync from BS API</button>
+                <span id="syncStatus" class="status-note"></span>
+              </div>
+            </div>
+          </div>
+
+          <hr class="sep" />
+
+          <div class="settings-grid">
+            <div class="field-group">
+              <label id="lblUiLang">UI Language</label>
+              <select id="cfgUiLang">
+                <option value="en">English</option>
+                <option value="ru">Русский</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label id="lblGameLang">Game / Search Language</label>
+              <select id="cfgGameLang">
+                <option value="en">English</option>
+                <option value="ru">Русский</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label id="lblCompactScale">Grid Scale: <span id="scaleVal">100%</span></label>
+              <input id="cfgCompactScale" type="range" min="0.72" max="1.25" step="0.02" value="1" />
+            </div>
+          </div>
+
+          <div class="checks-group">
+            <label class="check-row"><input type="checkbox" id="cfgStrictP11" /> <span id="lblStrictP11">Strictly Power 11 (Mythic+)</span></label>
+            <label class="check-row"><input type="checkbox" id="cfgPenalizeHC" /> <span id="lblPenalizeHC">Penalize missing Hypercharge (same as Gadget/SP)</span></label>
+            <label class="check-row"><input type="checkbox" id="cfgPenalizeBuffies" /> <span id="lblPenalizeBuffies">Penalize missing Buffies</span></label>
+            <label class="check-row"><input type="checkbox" id="cfgUseSeasonMaps" /> <span id="lblUseSeasonMaps">Use Seasonal Map Pool only</span></label>
+          </div>
+
+          <hr class="sep" />
+
+          <div class="inline-row">
+            <button id="exportJsonBtn" class="btn-chip">Export Profile/Settings JSON</button>
+            <button id="importJsonBtn" class="btn-chip">Import JSON</button>
+            <input id="importJsonFile" type="file" accept=".json" class="hidden" />
+          </div>
+        </div>
+
+        <!-- TAB 2: MAPS -->
+        <div id="tabMaps" class="tab-pane">
+          <div class="inline-row" style="margin-bottom:10px;">
+            <input id="mapPoolSearch" class="search-input" style="flex:1;" type="text" placeholder="Filter maps..." />
+            <button id="selectAllMapsBtn" class="btn-chip">All</button>
+            <button id="clearAllMapsBtn" class="btn-chip">None</button>
+          </div>
+          <div id="mapPoolList" class="map-pool-list"></div>
+        </div>
+
+        <!-- TAB 3: FAVORITES -->
+        <div id="tabFavorites" class="tab-pane">
+          <div id="favHint" class="fav-hint"></div>
+          <div id="favPickerViewport" class="fav-viewport">
+            <div id="favPickerGrid" class="class-board"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <span id="saveStatus" class="status-note"></span>
+        <button id="saveSettingsBtn" class="btn-chip accent">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CREATE TOKEN MODAL -->
+  <div id="tokenHelpModal" class="modal hidden">
+    <div class="modal-backdrop" id="tokenHelpBackdrop"></div>
+    <div class="modal-card token-help-card">
+      <div class="modal-header">
+        <h2>Создать API-токен</h2>
+        <button id="closeTokenHelpBtn" class="btn-icon" type="button">✕</button>
+      </div>
+      <div class="modal-body token-help-body">
+        <div class="token-help-steps">
+          <ol>
+            <li>Открой <a href="https://developer.brawlstars.com/" target="_blank" rel="noopener noreferrer">developer.brawlstars.com</a> и войди через Supercell ID.</li>
+            <li>В разделе <b>API Keys</b> нажми <b>Create Key</b>.</li>
+            <li>Заполни <b>KEY NAME</b> (например, BS Draft Helper) и <b>DESCRIPTION</b>.</li>
+            <li>В <b>ALLOWED IP ADDRESSES</b> нажми <b>+ ADD IP ADDRESS</b> и добавь свой IP (кнопка «Мой IP» покажет его). Без IP ключ действует только 24 часа.</li>
+            <li>Нажми <b>Create Key</b> и скопируй ключ — он показывается один раз.</li>
+            <li>Вставь ключ в поле ниже и нажми <b>ОК</b>, затем «Сохранить».</li>
+          </ol>
+          <div class="inline-row">
+            <button id="openDevPortalBtn" class="btn-chip accent" type="button">Открыть developer.brawlstars.com</button>
+            <button id="tokenMyIpBtn" class="btn-chip" type="button">Мой IP</button>
+            <span id="tokenMyIp" class="status-note"></span>
+          </div>
+        </div>
+        <figure class="token-help-figure">
+          <img src="token-help.png" alt="Форма Create Key на developer.brawlstars.com: KEY NAME, DESCRIPTION, ALLOWED IP ADDRESSES" />
+          <figcaption>Так выглядит форма Create Key</figcaption>
+        </figure>
+      </div>
+      <div class="modal-footer token-help-footer">
+        <input id="tokenHelpInput" type="password" placeholder="Вставь ключ API" autocomplete="off" spellcheck="false" />
+        <div class="token-help-actions">
+          <button id="tokenHelpCancelBtn" class="btn-chip" type="button">Отмена</button>
+          <button id="tokenHelpOkBtn" class="btn-chip accent" type="button">ОК</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js?v=17"></script>
+  <script src="voice.js?v=3"></script>
+  <script src="vision.js?v=1"></script>
+</body>
+</html>

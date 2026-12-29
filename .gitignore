@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+
+logs/
+
+# Локальные настройки: в config.json лежит API-токен, в vision_config.json — ник и тег игрока
+data/config.json
+data/config.json.tmp
+data/vision_config.json
+
+# Сборка портативного релиза
+dist/
+build/
+*.spec
