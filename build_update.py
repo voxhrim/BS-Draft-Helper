@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Сборка архива мягкого обновления BS Draft Helper.
 
-В архив попадают только update.bat, BS Draft Helper.exe, LICENSE.md, NOTICE.md
-и код приложения (program/, web/, docs/, maps/). Папки runtime/ и data/ не копируются, поэтому
-data/config.json с API-токеном, data/vision_config.json, логи и установленные
-pip-пакеты при обновлении не затрагиваются.
+В архив попадают update.bat, BS Draft Helper.exe, LICENSE.md, NOTICE.md, код
+приложения (program/, web/, docs/, maps/) и новые ONNX-классификаторы в
+data/models/. Пользовательские data/config.json, data/vision_config.json, логи
+и runtime/ не копируются, поэтому настройки и токен при обновлении не
+затрагиваются.
 
 Запуск: python build_update.py
 """
@@ -18,7 +19,22 @@ DIST = ROOT / "dist"
 EXE = DIST / "BS Draft Helper.exe"
 UPDATE_BAT = ROOT / "packaging" / "update.bat"
 PAYLOAD_DIRS = ("program", "web", "docs", "maps")
-SKIP_NAMES = {"__pycache__", "config.json", "vision_config.json", "brawler_embeddings.npz", "logs"}
+PAYLOAD_FILES = (
+    "data/meta.json",
+    "data/models/bs_pick_cls.onnx",
+    "data/models/bs_pick_cls.json",
+    "data/models/bs_ban_cls.onnx",
+    "data/models/bs_ban_cls.json",
+)
+SKIP_NAMES = {
+    "__pycache__",
+    "config.json",
+    "vision_config.json",
+    "brawler_embeddings.npz",
+    "mobilenetv2-12.onnx",
+    "train_vision_models.py",
+    "logs",
+}
 
 
 def read_version():
@@ -42,9 +58,15 @@ def main():
         raise SystemExit(f"Нет {UPDATE_BAT}")
     if not EXE.is_file():
         raise SystemExit(f"Нет {EXE}: сначала соберите портативную сборку")
+    for name in ("LICENSE.md", "NOTICE.md"):
+        if not (ROOT / name).is_file():
+            raise SystemExit(f"Нет {ROOT / name}")
     for name in PAYLOAD_DIRS:
         if not (ROOT / name).is_dir():
             raise SystemExit(f"Нет папки {ROOT / name}")
+    for name in PAYLOAD_FILES:
+        if not (ROOT / name).is_file():
+            raise SystemExit(f"Нет файла {ROOT / name}")
 
     if stage.exists():
         shutil.rmtree(stage)
@@ -56,6 +78,10 @@ def main():
         shutil.copy2(ROOT / name, payload / name)
     for name in PAYLOAD_DIRS:
         shutil.copytree(ROOT / name, payload / name, ignore=ignore)
+    for name in PAYLOAD_FILES:
+        dst = payload / name
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / name, dst)
 
     DIST.mkdir(exist_ok=True)
     zip_path = DIST / f"BS-Draft-Helper-update-v{version}.zip"

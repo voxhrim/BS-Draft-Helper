@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Модуль компьютерного зрения для BS Draft Helper (Вариант A, быстрая двухэтапная проверка).
+"""Модуль компьютерного зрения для BS Draft Helper.
 
 Автоматически использует встроенный пакет scrcpy/ADB из data/scrcpy/ (при
 отсутствии сам скачивает его), подключается к телефону полностью скрыто
 без открытия окна на рабочем столе и считывает кадры в фоновом потоке.
 
-Двухэтапное распознавание:
-  - Пики: Этап 1 (отбор топ-18 с цветом и ONNX) -> Этап 2 (двунаправленный
-    мультимасштабный RGB + Sobel-контуры + пространственный 2x2 LAB/Hue цвет:
-    ищет и шаблон внутри слота, и слот внутри полного портрета для зума лиц);
-  - Баны: векторизованный Masked NCC (RGB + Sobel-контуры) по эмодзи-пинам
-    + выровненный LAB/Hue цвет с динамическим исключением значка ⊘;
+Распознавание бойцов:
+  - Основной режим: специализированные ONNX-классификаторы MobileNetV3-Small
+    (data/models/bs_pick_cls.onnx и data/models/bs_ban_cls.onnx) с 2-crop TTA
+    и отдельным классом __UNKNOWN__;
+  - Резервный режим (если модели ещё не обучены): двухэтапная проверка
+    (RGB + Sobel-контуры + пространственный LAB/Hue цвет + MobileNetV2 ONNX);
   - Кросс-проверка конфликтов «Бан ↔ Пик», монетка первого пика (CB/CR),
     детектор свапа ников и автоопределение «Я» по #id.
 
@@ -70,9 +70,15 @@ BRAWLER_ICONS_DIR = os.path.join(DATA_DIR, "brawlers")
 BRAWLER_PINS_DIR = os.path.join(DATA_DIR, "brawlers_pins")
 MODELS_DIR = os.path.join(DATA_DIR, "models")
 SCRCPY_DIR = os.path.join(DATA_DIR, "scrcpy")
+
 MODEL_FILENAME = "mobilenetv2-12.onnx"
 MODEL_PATH = os.path.join(MODELS_DIR, MODEL_FILENAME)
 EMBEDDINGS_CACHE_PATH = os.path.join(DATA_DIR, "brawler_embeddings.npz")
+
+PICK_CLS_ONNX = os.path.join(MODELS_DIR, "bs_pick_cls.onnx")
+PICK_CLS_META = os.path.join(MODELS_DIR, "bs_pick_cls.json")
+BAN_CLS_ONNX = os.path.join(MODELS_DIR, "bs_ban_cls.onnx")
+BAN_CLS_META = os.path.join(MODELS_DIR, "bs_ban_cls.json")
 
 MODEL_URL = "https://huggingface.co/onnxmodelzoo/mobilenetv2-12/resolve/main/mobilenetv2-12.onnx"
 SCRCPY_LATEST_API = "https://api.github.com/repos/Genymobile/scrcpy/releases/latest"
@@ -87,12 +93,12 @@ PORT = 8766
 BANK_VERSION = 8
 CONFIG_VERSION = 4
 
-# Параметры Этапа 1 (быстрый отбор)
+# Параметры Этапа 1 (быстрый отбор, резервный режим)
 TPL_SIZE = 28
 SEARCH_SIZE = 34
 SHIFTS = (0, 2, 4, 6)
 
-# Параметры Этапа 2 (быстрая высокоточная проверка)
+# Параметры Этапа 2 (резервный режим)
 PICK_S2_TPL = 42
 PICK_S2_SEARCH = 52
 PICK_FULL_SIZE = 60
@@ -139,6 +145,16 @@ MODE_KEYWORDS = {
 
 def _no_window_flags():
     return subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+
+
+def _imread_unicode(path):
+    try:
+        buf = np.fromfile(path, dtype=np.uint8)
+        if buf.size == 0:
+            return None
+        return cv2.imdecode(buf, cv2.IMREAD_COLOR)
+    except Exception:
+        return cv2.imread(path)
 
 
 def save_vision_config(cfg):
@@ -637,7 +653,7 @@ def _find_panel_right_edge(roi_bgr, blue_mask, red_mask, y_blue_top, y_blue_bot,
 
     half_dark = max(2, int(round(0.008 * h_ui)))
     left_w_chk = max(8, int(round(0.085 * h_ui)))
-    right_w_chk = max(8, int(round(0.075 * h_ui)))
+    right_w_chk = max(7, int(round(0.075 * h_ui)))
 
     best_x0 = None
     best_score = -1.0
@@ -870,7 +886,7 @@ def detect_draft_layout(bgr, cfg):
             )
         )
 
-    # Выровненные центры слотов вражеской команды относительно x_left_anchor
+    # Выровненные центры слотов вражеской команды (без наложения пика на бан)
     red_centers = [0.167, 0.354, 0.540]
     red_picks = []
     red_bans = []
@@ -882,14 +898,14 @@ def detect_draft_layout(bgr, cfg):
                 cx - 0.077 * h_ui * sx,
                 y_blue_bot + 0.074 * h_ui * sy + oy,
                 cx + 0.077 * h_ui * sx,
-                y_blue_bot + 0.224 * h_ui * sy + oy,
+                y_blue_bot + 0.204 * h_ui * sy + oy,
                 w,
                 h,
             )
         )
         # Вражеские баны ровно по пинам + защита от сплющивания у нижней границы кадра
         cx_ban = cx + 0.002 * h_ui * sx
-        rb_y0 = y_blue_bot + 0.210 * h_ui * sy + oy
+        rb_y0 = y_blue_bot + 0.216 * h_ui * sy + oy
         rb_y1 = y_blue_bot + 0.306 * h_ui * sy + oy
         if rb_y1 > h:
             shift_up = rb_y1 - h
@@ -1107,9 +1123,9 @@ def detect_my_blue_row_yellow(bgr, layout):
 
 
 # --------------------------------------------------------------------------------------
-# Быстрое двухэтапное распознавание:
-#   Пики: двунаправленный мультимасштабный RGB + Sobel + 2x2 LAB/Hue цвет + ONNX
-#   Баны: полностью векторизованный Masked NCC (RGB + Sobel) + выровненный LAB/Hue
+# Распознавание бойцов:
+#   Основной путь: NeuralSlotClassifier (bs_pick_cls.onnx и bs_ban_cls.onnx)
+#   Резервный путь: двухэтапный RGB + Sobel + LAB/Hue + MobileNetV2 ONNX
 # --------------------------------------------------------------------------------------
 
 def _l2_normalize(v):
@@ -1253,6 +1269,94 @@ class OnnxEmbedder:
         return np.concatenate(chunks, axis=0)
 
 
+class NeuralSlotClassifier:
+    """Специализированный ONNX-классификатор слотов (пики или баны) с 2-crop TTA."""
+
+    def __init__(self, onnx_path, meta_path):
+        self.ready = False
+        self.session = None
+        self.class_ids = []
+        self.img_size = 128
+        self.mean = IMAGENET_MEAN
+        self.std = IMAGENET_STD
+
+        if not (os.path.isfile(onnx_path) and os.path.isfile(meta_path)):
+            return
+        try:
+            with open(meta_path, "r", encoding="utf-8") as f:
+                info = json.load(f)
+            self.class_ids = [int(x) for x in info["classIds"]]
+            self.img_size = int(info.get("imgSize", 128))
+            self.mean = np.array(info.get("mean", IMAGENET_MEAN.tolist()), dtype=np.float32)
+            self.std = np.array(info.get("std", IMAGENET_STD.tolist()), dtype=np.float32)
+
+            sess_opts = ort.SessionOptions()
+            sess_opts.intra_op_num_threads = min(4, max(1, (os.cpu_count() or 2) // 2))
+            sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+            self.session = ort.InferenceSession(onnx_path, sess_options=sess_opts, providers=["CPUExecutionProvider"])
+            self.input_name = self.session.get_inputs()[0].name
+            self.output_name = self.session.get_outputs()[0].name
+            self.ready = True
+            print(
+                f"[vision] Загружен нейроклассификатор {os.path.basename(onnx_path)} "
+                f"({len(self.class_ids) - 1} бойцов, {self.img_size}x{self.img_size}, val={info.get('valAcc', '?')}%).",
+                flush=True,
+            )
+        except Exception as e:
+            print(f"[vision] Не удалось загрузить {onnx_path}: {e}", flush=True)
+            self.ready = False
+
+    def _prep(self, bgr):
+        rgb = cv2.cvtColor(cv2.resize(bgr, (self.img_size, self.img_size), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB)
+        arr = (rgb.astype(np.float32) / 255.0 - self.mean) / self.std
+        return np.transpose(arr, (2, 0, 1)).astype(np.float32)
+
+    def _center_crop(self, bgr, frac=0.90):
+        h, w = bgr.shape[:2]
+        dh = int(round(h * (1.0 - frac) * 0.5))
+        dw = int(round(w * (1.0 - frac) * 0.5))
+        if h - 2 * dh < 8 or w - 2 * dw < 8:
+            return bgr
+        return bgr[dh : h - dh, dw : w - dw]
+
+    def predict_batch(self, crops, top_k=3, exclude_ids=None, use_tta=True):
+        if not self.ready or not crops:
+            return [[] for _ in crops]
+        excl = exclude_ids or set()
+
+        inputs = []
+        for crop in crops:
+            inputs.append(self._prep(crop))
+            if use_tta:
+                inputs.append(self._prep(self._center_crop(crop, 0.90)))
+
+        batch = np.stack(inputs, axis=0)
+        logits = self.session.run([self.output_name], {self.input_name: batch})[0].astype(np.float32)
+        logits = logits - logits.max(axis=1, keepdims=True)
+        exp_l = np.exp(logits)
+        probs = exp_l / np.maximum(exp_l.sum(axis=1, keepdims=True), 1e-9)
+
+        if use_tta:
+            probs = probs.reshape(len(crops), 2, -1).mean(axis=1)
+
+        results = []
+        for row in probs:
+            if self.class_ids and self.class_ids[0] == 0 and float(row[0]) >= 0.42:
+                results.append([])
+                continue
+            order = np.argsort(-row)
+            ranked = []
+            for idx in order:
+                bid = self.class_ids[int(idx)]
+                if bid == 0 or bid in excl:
+                    continue
+                ranked.append((bid, float(row[int(idx)])))
+                if len(ranked) >= top_k:
+                    break
+            results.append(ranked)
+        return results
+
+
 def _render_rgba_on_bg(pil_rgba, bg_bgr):
     bg_rgb = (bg_bgr[2], bg_bgr[1], bg_bgr[0])
     canvas = Image.new("RGBA", pil_rgba.size, (*bg_rgb, 255))
@@ -1377,10 +1481,24 @@ def _make_ban_bank_entries(pin_path, fallback_portrait_path):
 
 
 class BrawlerMatcher:
-    def __init__(self, meta, embedder):
+    def __init__(self, meta, embedder=None):
         self.brawlers = meta.get("brawlers", [])
         self.brawler_by_id = {int(b["id"]): b for b in self.brawlers}
         self.embedder = embedder
+
+        self.pick_cls = NeuralSlotClassifier(PICK_CLS_ONNX, PICK_CLS_META)
+        self.ban_cls = NeuralSlotClassifier(BAN_CLS_ONNX, BAN_CLS_META)
+        self.use_neural_picks = self.pick_cls.ready
+        self.use_neural_bans = self.ban_cls.ready
+
+        if self.use_neural_picks:
+            missing_p = [b.get("name", b["id"]) for b in self.brawlers if int(b["id"]) not in self.pick_cls.class_ids]
+            if missing_p:
+                print(f"[vision] ВНИМАНИЕ: в bs_pick_cls.onnx нет {len(missing_p)} новых бойцов ({', '.join(map(str, missing_p[:5]))}). Скачайте свежую версию BS Draft Helper.", flush=True)
+        if self.use_neural_bans:
+            missing_b = [b.get("name", b["id"]) for b in self.brawlers if int(b["id"]) not in self.ban_cls.class_ids]
+            if missing_b:
+                print(f"[vision] ВНИМАНИЕ: в bs_ban_cls.onnx нет {len(missing_b)} новых бойцов ({', '.join(map(str, missing_b[:5]))}). Скачайте свежую версию BS Draft Helper.", flush=True)
 
         self.pick_onnx_ids = np.zeros((0,), dtype=np.int64)
         self.pick_onnx = np.zeros((0, 1), dtype=np.float32)
@@ -1413,6 +1531,11 @@ class BrawlerMatcher:
         self.ban_weight = np.zeros((0,), dtype=np.float32)
         self.ban_idx_by_id = {}
 
+        if self.use_neural_picks and self.use_neural_bans:
+            return
+
+        if self.embedder is None:
+            self.embedder = OnnxEmbedder(MODEL_PATH)
         self._load_or_build_bank()
 
     def _rebuild_id_indices(self):
@@ -1469,12 +1592,12 @@ class BrawlerMatcher:
                     self._rebuild_id_indices()
                     n_p = len(self.pick_s2_by_id)
                     n_pins = len({int(self.ban_ids[i]) for i in range(len(self.ban_ids)) if self.ban_weight[i] > 0.95})
-                    print(f"[vision] Загружен кэш v{BANK_VERSION} ({n_p} портретов, {n_pins} пинов банов).", flush=True)
+                    print(f"[vision] Загружен резервный кэш v{BANK_VERSION} ({n_p} портретов, {n_pins} пинов банов).", flush=True)
                     return
             except Exception as e:
                 print(f"[vision] Кэш эмбеддингов устарел ({e}), пересобираю...", flush=True)
 
-        print(f"[vision] Строю базу v{BANK_VERSION} (двунаправленные пики + быстрый Masked NCC банов)...", flush=True)
+        print(f"[vision] Строю резервную базу v{BANK_VERSION} (двунаправленные пики + быстрый Masked NCC банов)...", flush=True)
         t0 = time.time()
         p_oid, p_oim = [], []
         p_s1id, p_s1u, p_s1c = [], [], []
@@ -1594,7 +1717,7 @@ class BrawlerMatcher:
             print(f"[vision] Не удалось сохранить кэш: {e}", flush=True)
         n_p = len(self.pick_s2_by_id)
         n_pins = len({b_id[i] for i in range(len(b_id)) if b_wt[i] > 0.95})
-        print(f"[vision] База v{BANK_VERSION} готова за {time.time() - t0:.1f}с ({n_p} портретов, {n_pins} пинов банов).", flush=True)
+        print(f"[vision] Резервная база v{BANK_VERSION} готова за {time.time() - t0:.1f}с ({n_p} портретов, {n_pins} пинов банов).", flush=True)
 
     def _verify_ban_candidates_fast(self, crop, cand_indices, top_k=3):
         if not cand_indices:
@@ -1693,8 +1816,12 @@ class BrawlerMatcher:
         return ranked[:top_k]
 
     def match_bans(self, crops, top_k=3, exclude_ids=None):
-        if not crops or len(self.ban_ids) == 0:
+        if not crops:
             return []
+        if self.use_neural_bans:
+            return self.ban_cls.predict_batch(crops, top_k=top_k, exclude_ids=exclude_ids, use_tta=True)
+        if len(self.ban_ids) == 0:
+            return [[] for _ in crops]
 
         excl = exclude_ids or set()
         results = []
@@ -1792,8 +1919,12 @@ class BrawlerMatcher:
         return verified[:top_k]
 
     def match_picks(self, crops, flags_list, top_k=3):
-        if not crops or len(self.pick_s1_ids) == 0:
+        if not crops:
             return []
+        if self.use_neural_picks:
+            return self.pick_cls.predict_batch(crops, top_k=top_k, use_tta=True)
+        if len(self.pick_s1_ids) == 0:
+            return [[] for _ in crops]
 
         q_onnx = self.embedder.embed_batch(crops, batch_size=8)
         sim_onnx = q_onnx @ self.pick_onnx.T
@@ -2347,8 +2478,8 @@ class DraftVisionEngine:
             self.meta = json.load(f)
 
         self.brawler_by_id = {int(b["id"]): b for b in self.meta.get("brawlers", [])}
-        self.embedder = OnnxEmbedder(MODEL_PATH)
-        self.matcher = BrawlerMatcher(self.meta, self.embedder)
+        self.matcher = BrawlerMatcher(self.meta, embedder=None)
+        self.embedder = self.matcher.embedder
         self.ocr = MapAndPhaseOCR(self.meta)
 
         cf = int(cfg.get("confirmFrames", 2))
@@ -2609,18 +2740,21 @@ class DraftVisionEngine:
         with self._lock:
             return self.last_debug_jpg
 
-    def _passes_confidence(self, ranked, threshold, min_margin, high_conf):
+    def _passes_confidence(self, ranked, threshold, min_margin, high_conf, ratio_floor=None):
         if not ranked:
             return False
         top_sc = ranked[0][1]
-        if top_sc < threshold:
-            return False
-        if len(ranked) >= 2 and top_sc < high_conf:
-            if (top_sc - ranked[1][1]) < min_margin:
+        second_sc = ranked[1][1] if len(ranked) >= 2 else 0.0
+        if top_sc >= threshold:
+            if len(ranked) >= 2 and top_sc < high_conf and (top_sc - second_sc) < min_margin:
                 return False
-        return True
+            return True
+        if ratio_floor is not None and top_sc >= ratio_floor:
+            if (top_sc - second_sc) >= 0.18 and top_sc >= second_sc * 3.0:
+                return True
+        return False
 
-    def _resolve_unique_picks(self, raw_picks, banned_set, threshold, min_margin):
+    def _resolve_unique_picks(self, raw_picks, banned_set, threshold, min_margin, high_conf=0.58, ratio_floor=None):
         chosen = [None] * 6
         scores = [0.0] * 6
         order = []
@@ -2628,13 +2762,14 @@ class DraftVisionEngine:
             if not cands:
                 continue
             filtered = [(bid, sc) for bid, sc in cands if bid not in banned_set]
-            if self._passes_confidence(filtered, threshold, min_margin, high_conf=0.58):
+            if self._passes_confidence(filtered, threshold, min_margin, high_conf=high_conf, ratio_floor=ratio_floor):
                 order.append((filtered[0][1], idx, filtered))
         order.sort(key=lambda x: x[0], reverse=True)
         used = set()
         for _top_sc, idx, filtered in order:
-            for bid, sc in filtered:
-                if sc < threshold:
+            for rank_i, (bid, sc) in enumerate(filtered):
+                min_sc = ratio_floor if (rank_i == 0 and ratio_floor is not None) else threshold
+                if sc < min_sc:
                     break
                 if bid not in used:
                     chosen[idx] = bid
@@ -2666,14 +2801,18 @@ class DraftVisionEngine:
                     tr.reset()
 
     def _resolve_ban_pick_conflicts(self, raw_six, all_ban_trackers):
+        pick_strong_min = 0.88 if self.matcher.use_neural_picks else 0.72
+        pick_margin_min = 0.18 if self.matcher.use_neural_picks else 0.06
+        ban_weak_max = 0.75 if self.matcher.use_neural_bans else 0.58
+
         for cands in raw_six:
             if not cands:
                 continue
             top_bid, top_sc = cands[0]
-            margin = (top_sc - cands[1][1]) if len(cands) >= 2 else 0.15
-            if top_sc >= 0.72 and margin >= 0.06:
+            margin = (top_sc - cands[1][1]) if len(cands) >= 2 else 0.25
+            if top_sc >= pick_strong_min and margin >= pick_margin_min:
                 for b_idx, b_tr in enumerate(all_ban_trackers):
-                    if b_tr.committed == top_bid and b_tr.committed_score < 0.58:
+                    if b_tr.committed == top_bid and b_tr.committed_score < ban_weak_max:
                         print(
                             f"[vision] Кросс-проверка: пик {self._brawler_name(top_bid)} ({top_sc:.2f}) отменил слабый бан #{b_idx+1} ({b_tr.committed_score:.2f})",
                             flush=True,
@@ -2951,10 +3090,34 @@ class DraftVisionEngine:
         pick_thresh = float(self.cfg.get("pickThreshold", 0.45))
         instant_pick_thresh = float(self.cfg.get("instantPickThreshold", 0.62))
 
-        all_pick_trackers = self.blue_pick_trackers + self.red_pick_trackers
-        strong_picked_ids = {tr.committed for tr in all_pick_trackers if tr.committed is not None and tr.committed_score >= 0.68}
+        if self.matcher.use_neural_bans:
+            ban_thresh = max(ban_thresh, 0.52)
+            instant_ban_thresh = max(instant_ban_thresh, 0.80)
+            ban_margin = max(min_margin, 0.08)
+            ban_high_conf = 0.78
+            ban_ratio_floor = 0.30
+        else:
+            ban_margin = min_margin * 0.85
+            ban_high_conf = 0.52
+            ban_ratio_floor = None
 
-        # 3. Баны: векторизованный Masked NCC + неблокирующий кэш слотов
+        if self.matcher.use_neural_picks:
+            pick_thresh = max(pick_thresh, 0.55)
+            instant_pick_thresh = max(instant_pick_thresh, 0.82)
+            pick_margin = max(min_margin, 0.08)
+            pick_high_conf = 0.80
+            strong_pick_min = 0.85
+            pick_ratio_floor = 0.35
+        else:
+            pick_margin = min_margin
+            pick_high_conf = 0.58
+            strong_pick_min = 0.68
+            pick_ratio_floor = None
+
+        all_pick_trackers = self.blue_pick_trackers + self.red_pick_trackers
+        strong_picked_ids = {tr.committed for tr in all_pick_trackers if tr.committed is not None and tr.committed_score >= strong_pick_min}
+
+        # 3. Баны
         all_ban_boxes = layout["blue_bans"] + layout["red_bans"]
         all_ban_trackers = self.blue_ban_trackers + self.red_ban_trackers
         ban_crops_new, ban_idx_new = [], []
@@ -2995,7 +3158,7 @@ class DraftVisionEngine:
         for idx, ranked in enumerate(ban_ranked_all):
             if not ranked:
                 continue
-            if self._passes_confidence(ranked, ban_thresh, min_margin * 0.85, high_conf=0.52):
+            if self._passes_confidence(ranked, ban_thresh, ban_margin, high_conf=ban_high_conf, ratio_floor=ban_ratio_floor):
                 ban_map[idx] = ranked[0]
             else:
                 ban_low_cand[idx] = ranked[0]
@@ -3022,7 +3185,7 @@ class DraftVisionEngine:
             else:
                 debug_info["red_bans"][idx - 3] = val
 
-        # 4. Пики — двунаправленная проверка (только подтверждённые галочкой ✓)
+        # 4. Пики (только подтверждённые галочкой ✓ или на финальной подготовке)
         if self.phase_tracker.committed == "bans":
             for idx, tr in enumerate(all_pick_trackers):
                 tr.reset()
@@ -3088,7 +3251,9 @@ class DraftVisionEngine:
             self._resolve_ban_pick_conflicts(raw_six, all_ban_trackers)
             banned_set = {tr.committed for tr in all_ban_trackers if tr.committed is not None}
 
-            chosen_six, scores_six = self._resolve_unique_picks(raw_six, banned_set, pick_thresh, min_margin)
+            chosen_six, scores_six = self._resolve_unique_picks(
+                raw_six, banned_set, pick_thresh, pick_margin, high_conf=pick_high_conf, ratio_floor=pick_ratio_floor
+            )
             for idx, tr in enumerate(all_pick_trackers):
                 bid, sc = chosen_six[idx], scores_six[idx]
                 if one_shot:
@@ -3199,10 +3364,10 @@ class DraftVisionEngine:
                 else:
                     draw_labeled(box, (40, 215, 255), f"{self._brawler_name(info[1])} {info[2]:.2f}")
 
-            # Добавляем статусную строку ПОД кадром, чтобы не перекрывать нижние рамки банов
             st = self.get_state()
             me_txt = f"ME=B{st['myBlueRow'] + 1}" if st["myBlueRow"] is not None else f"ME=?({st['myPlayerName'] or 'no-id'})"
-            footer = f"{st.get('mapName') or '?'} | {st.get('mode') or '?'} | phase={st.get('phase') or '?'} | first={'BLUE' if st['bluePicksFirst'] else ('RED' if st['bluePicksFirst'] is False else '?')} | {me_txt} | {st['fps']}fps"
+            mode_tag = "NN" if (self.matcher.use_neural_picks and self.matcher.use_neural_bans) else "FB"
+            footer = f"[{mode_tag}] {st.get('mapName') or '?'} | {st.get('mode') or '?'} | phase={st.get('phase') or '?'} | first={'BLUE' if st['bluePicksFirst'] else ('RED' if st['bluePicksFirst'] is False else '?')} | {me_txt} | {st['fps']}fps"
             vis = cv2.copyMakeBorder(vis, 0, 26, 0, 0, cv2.BORDER_CONSTANT, value=(12, 18, 34))
             cv2.putText(vis, footer, (10, vis.shape[0] - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (90, 240, 170), 1, cv2.LINE_AA)
 
@@ -3387,7 +3552,7 @@ def capture_loop(engine, cfg):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="BS Draft Helper — Headless Phone Vision Module (Variant A)")
+    parser = argparse.ArgumentParser(description="BS Draft Helper — Headless Phone Vision Module")
     parser.add_argument("--image", help="Проверить распознавание на одном файле-скриншоте и сохранить debug в logs/")
     parser.add_argument("--serial", help="Серийный номер устройства ADB (если подключено несколько телефонов)")
     parser.add_argument("--connect", help="Адрес Wi-Fi ADB, например 192.168.1.50:5555")
@@ -3405,7 +3570,7 @@ def main():
     engine = DraftVisionEngine(cfg)
 
     if args.image:
-        img = cv2.imread(args.image)
+        img = _imread_unicode(args.image)
         if img is None:
             print(f"Не удалось открыть изображение: {args.image}")
             sys.exit(1)

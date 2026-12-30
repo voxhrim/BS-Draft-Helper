@@ -15,7 +15,15 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(ROOT, "dist", "BS-Draft-Helper-portable")
 EXE = os.path.join(ROOT, "dist", "BS Draft Helper.exe")
 
-SKIP_NAMES = {"__pycache__", "config.json", "vision_config.json", "brawler_embeddings.npz", "logs"}
+SKIP_NAMES = {
+    "__pycache__",
+    "config.json",
+    "vision_config.json",
+    "brawler_embeddings.npz",
+    "mobilenetv2-12.onnx",
+    "train_vision_models.py",
+    "logs",
+}
 
 
 def copy_tree(src, dst):

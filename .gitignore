@@ -2,6 +2,7 @@ __pycache__/
 *.pyc
 
 logs/
+runtime/
 
 # Локальные настройки: в config.json лежит API-токен, в vision_config.json — ник и тег игрока
 data/config.json
@@ -12,3 +13,4 @@ data/vision_config.json
 dist/
 build/
 *.spec
+BS Draft Helper.exe
