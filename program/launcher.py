@@ -45,6 +45,7 @@ PACKAGE_IMPORT_MAP = {
 VOICE_MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip"
 VOICE_MODEL_ENV = "BS_VOSK_MODEL"
 DEFAULT_VOICE_MODEL_DIR = r"C:\vosk\model-ru"
+BUNDLED_VOICE_MODEL_DIR = os.path.join(BASE_DIR, "data", "voice_model")
 
 VISION_MODELS_DIR = os.path.join(BASE_DIR, "data", "models")
 VISION_MODEL_FILES = ("bs_pick_cls.onnx", "bs_ban_cls.onnx")
@@ -118,6 +119,8 @@ def voice_model_dir():
     env = os.environ.get(VOICE_MODEL_ENV)
     if env:
         return env
+    if model_ready(BUNDLED_VOICE_MODEL_DIR):
+        return BUNDLED_VOICE_MODEL_DIR
     if os.name == "nt":
         return DEFAULT_VOICE_MODEL_DIR
     return os.path.join(os.path.expanduser("~"), ".local", "share", "bs-draft-helper", "vosk-model-ru")

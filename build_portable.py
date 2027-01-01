@@ -26,15 +26,17 @@ SKIP_NAMES = {
 }
 
 
-def copy_tree(src, dst):
+def copy_tree(src, dst, skip=SKIP_NAMES):
     def ignore(_dir, names):
-        return [n for n in names if n in SKIP_NAMES or n.endswith((".pyc", ".pdb", ".tmp"))]
+        return [n for n in names if n in skip or n.endswith((".pyc", ".pdb", ".tmp"))]
     shutil.copytree(src, dst, dirs_exist_ok=True, ignore=ignore)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--python-win", required=True, help="папка Windows-Python (где pythonw.exe)")
+    ap.add_argument("--site-packages", help="папка с заранее установленными Windows-пакетами (numpy, cv2, vosk, onnxruntime…)")
+    ap.add_argument("--voice-model", help="распакованная модель Vosk (папка с am/ и conf/)")
     args = ap.parse_args()
 
     if not os.path.isfile(os.path.join(args.python_win, "pythonw.exe")):
@@ -64,6 +66,21 @@ def main():
             shutil.copy2(src, os.path.join(data_dst, item))
 
     copy_tree(args.python_win, os.path.join(OUT, "runtime"))
+    shutil.copy2(os.path.join(ROOT, "README.md"), os.path.join(OUT, "README.md"))
+
+    if args.site_packages:
+        if not os.path.isdir(args.site_packages):
+            raise SystemExit(f"Нет папки с пакетами: {args.site_packages}")
+        pkg_dst = os.path.join(OUT, "runtime", "Lib", "site-packages")
+        if not os.path.isdir(pkg_dst):
+            raise SystemExit(f"В runtime нет {pkg_dst}")
+        copy_tree(args.site_packages, pkg_dst, skip={"__pycache__"})
+
+    if args.voice_model:
+        if not (os.path.isdir(os.path.join(args.voice_model, "am"))
+                and os.path.isdir(os.path.join(args.voice_model, "conf"))):
+            raise SystemExit(f"Модель Vosk неполная (нужны am/ и conf/): {args.voice_model}")
+        copy_tree(args.voice_model, os.path.join(data_dst, "voice_model"), skip={"__pycache__"})
 
     # В релиз не должны попасть пользовательские настройки и токены.
     forbidden = [os.path.join(data_dst, n) for n in ("config.json", "vision_config.json")]
