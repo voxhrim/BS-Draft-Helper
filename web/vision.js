@@ -71,7 +71,7 @@
           api.resetDraft();
         }
         api.selectMap(m);
-        showToast(`👁 Карта: ${m.nameRu || m.name}`);
+        if (typeof api.showDetectedMap === "function") api.showDetectedMap(m);
         changed = true;
       }
     }

@@ -410,10 +410,11 @@ def ensure_brawler_pins(brawlers):
 # --------------------------------------------------------------------------------------
 
 class AdbHeadlessCapture:
-    def __init__(self, adb_path, preferred_serial="", wifi_connect=""):
+    def __init__(self, adb_path, preferred_serial="", wifi_connect="", mode=""):
         self.adb = adb_path
         self.preferred_serial = (preferred_serial or "").strip()
         self.wifi_connect = (wifi_connect or "").strip()
+        self.mode = str(mode or "").strip().lower()
         self.serial = None
         self.model = ""
         self.use_png = False
@@ -447,7 +448,7 @@ class AdbHeadlessCapture:
             print(f"[vision] Предупреждение при старте ADB-сервера: {e}", flush=True)
 
     def _try_wifi_connect(self):
-        if not self.wifi_connect:
+        if self.mode == "usb" or not self.wifi_connect:
             return
         now = time.time()
         if now - self._last_wifi_try < 6.0:
@@ -489,6 +490,11 @@ class AdbHeadlessCapture:
             elif st == "offline":
                 offline.append((ser, model or ser))
 
+        if self.mode == "usb":
+            ready = [(s, m) for s, m in ready if ":" not in s]
+        elif self.mode == "wifi":
+            ready = [(s, m) for s, m in ready if ":" in s]
+
         if ready:
             chosen = None
             if self.preferred_serial:
@@ -505,7 +511,14 @@ class AdbHeadlessCapture:
 
         self.serial = None
         self.model = ""
-        if unauthorized:
+        if self.mode == "wifi":
+            if unauthorized:
+                self.status_message = "На телефоне подтверди разрешение отладки по Wi-Fi."
+            elif offline:
+                self.status_message = "Wi-Fi ADB offline — переподключи: adb connect IP:5555."
+            else:
+                self.status_message = "Wi-Fi телефон не найден. Проверь IP:порт и Wi-Fi сеть."
+        elif unauthorized:
             self.status_message = "На телефоне нажми «Разрешить отладку по USB» (устройство не авторизовано)."
         elif offline:
             self.status_message = "Телефон в статусе offline — переподключи USB-кабель."
@@ -3510,11 +3523,18 @@ def make_handler(engine):
 
 def capture_loop(engine, cfg):
     adb_path = ensure_adb_binary()
+    adb_mode = str(cfg.get("adbMode") or "").strip().lower()
     serial_hint = os.environ.get("BS_ADB_SERIAL") or cfg.get("adbSerial", "")
     wifi_hint = os.environ.get("BS_ADB_CONNECT") or cfg.get("adbConnect", "")
+    if adb_mode == "wifi":
+        serial_hint = wifi_hint or serial_hint
+    elif adb_mode == "usb":
+        wifi_hint = ""
+        if ":" in serial_hint:
+            serial_hint = ""
     target_fps = max(1.0, min(12.0, float(cfg.get("fps", 6.0))))
 
-    cap = AdbHeadlessCapture(adb_path, preferred_serial=serial_hint, wifi_connect=wifi_hint)
+    cap = AdbHeadlessCapture(adb_path, preferred_serial=serial_hint, wifi_connect=wifi_hint, mode=adb_mode)
     cap.start_background(target_fps=target_fps)
 
     last_seq = -1

@@ -16,6 +16,8 @@
   brawlers[].plp = {score, wr, ur}  — взвешенный по рангам ProdigyScore, WR и UR,
   maps[].mapStats = {"<id>": [score, wr, ur, count]} — статистика плейбука по карте,
   maps[].ranked = {amazing: [...], good: [...]}      — флаги ранкед-пула (легендарка+),
+  maps[].traits = {"bushy": bool, "walled": bool, "open": bool} — ручная геометрия карты
+    (сохраняется при обновлении; заполняется по скриншотам карты, если авто-тегов нет),
   maps[].battleCount / apiId / topPicks / inSeason,
   modes = {режим: {"<id>": [score, wr]}} — средние по всем актуальным картам режима.
 
@@ -471,6 +473,8 @@ def update_maps(meta, pb_maps, map_flags, brawlify, valid_ids):
         for k in ("preferredTags", "penalizedTags"):
             if old.get(k):
                 m[k] = old[k]
+        if isinstance(old.get("traits"), dict):
+            m["traits"] = old["traits"]
         if top_picks:
             m["topPicks"] = top_picks
         if battle_count:
@@ -545,6 +549,40 @@ def update_brawlers(meta, tiers, ranked, roster_names, plp_by_id):
         out.append(nb)
     meta["brawlers"] = out
     return created
+
+
+def normalize_matchups(meta):
+    """Делает counters/counteredBy зеркальными, не добавляя новых пар.
+
+    Исходные данные местами задают контр только с одной стороны; движок проверяет обе,
+    но ровно одна зеркальная запись нужна для консистентности данных и UI.
+    """
+    brawlers = meta.get("brawlers") or []
+    ids = {b["id"] for b in brawlers if isinstance(b, dict) and isinstance(b.get("id"), int)}
+    counters = {bid: set() for bid in ids}
+    for b in brawlers:
+        aid = b.get("id")
+        if aid not in ids:
+            continue
+        for bid in b.get("counters") or []:
+            if bid in ids and bid != aid:
+                counters[aid].add(bid)
+        for bid in b.get("counteredBy") or []:
+            if bid in ids and bid != aid:
+                counters[bid].add(aid)
+
+    changed = 0
+    for b in brawlers:
+        bid = b.get("id")
+        if bid not in ids:
+            continue
+        new_counters = sorted(counters[bid])
+        new_countered = sorted(a for a, ys in counters.items() if bid in ys)
+        if b.get("counters") != new_counters or b.get("counteredBy") != new_countered:
+            changed += 1
+        b["counters"] = new_counters
+        b["counteredBy"] = new_countered
+    return changed
 
 
 # --------------------------------------------------------------------------------------
@@ -908,6 +946,7 @@ def main():
             continue
 
     created_brawlers = update_brawlers(meta, tiers, ranked, roster_names, plp_by_id)
+    normalized_matchups = normalize_matchups(meta)
     loadouts_ok, _catalog_ok = update_loadouts(meta, guides, catalog)
     valid_ids = {b["id"] for b in meta["brawlers"]}
     created_maps = update_maps(meta, pb_maps, map_flags, brawlify, valid_ids)
@@ -947,6 +986,9 @@ def main():
     log("  config.json seasonalMaps: %s" % note)
     log("  app.js тиры: %s" % ("обновлены" if patched else "не тронуты"))
     log("  сборки (гаджет/пассивка/гирсы): %d бойцов" % loadouts_ok)
+    log("  матчапы нормализованы (counters <-> counteredBy): %d бойцов" % normalized_matchups)
+    no_geom = sum(1 for m in maps if not m.get("traits") and not m.get("preferredTags") and not m.get("penalizedTags"))
+    log("  карты без тегов геометрии: %d из %d" % (no_geom, len(maps)))
     log("  картинки карт: скачано %d, уже были %d, ошибок %d, без id Brawlify %d"
         % (img_new, img_old, img_fail, img_none))
 

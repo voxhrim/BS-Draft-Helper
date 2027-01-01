@@ -91,13 +91,20 @@
     "PIPER", "BROCK", "ANGELO", "JANET", "GRAY", "MAX", "STU", "CROW",
     "LEON", "CARL", "NANI", "GENE", "EMZ", "GUS", "MICO", "MELODIE",
     "SHADE", "LILY", "KENJI", "KAZE", "STARR NOVA", "PIERCE", "FINX",
-    "WENDY", "JUJU", "RUBY", "REY",
+    "WENDY", "JUJU", "RUBY", "REY", "MEEPLE",
   ]);
   const DIVE_ASSASSINS = new Set([
     "EDGAR", "MORTIS", "MICO", "BUZZ", "FANG", "MELODIE", "LILY", "KENJI",
     "SHADE", "LEON", "KIT", "DARRYL", "SAM", "ALLI", "GIGI", "NORI",
     "KAZE", "STARR NOVA", "CORDELIUS",
   ]);
+  const LONG_RANGE_DIVE = new Set([
+    "FANG", "MELODIE", "LEON", "MORTIS", "GRAY", "KENJI", "KAZE", "STARR NOVA", "NORI",
+  ]);
+  const MELEE_BURST_DUELISTS = new Set([
+    "EDGAR", "BUZZ", "CORDELIUS", "KENJI", "LILY", "FANG", "DARRYL", "SAM", "KAZE", "NORI",
+  ]);
+  const LOW_DPS_ASSASSINS = new Set(["MORTIS", "MICO"]);
   const ANTI_TANK = new Set([
     "COLETTE", "SHELLY", "GRIFF", "CLANCY", "LOU", "OTIS", "GALE", "CHESTER",
     "SURGE", "SPIKE", "BEA", "MAISIE", "CORDELIUS", "CHARLIE", "EMZ",
@@ -136,7 +143,7 @@
     "COLETTE", "CHUCK", "MELODIE", "COLT", "BROCK", "8-BIT", "RICO", "SPIKE",
     "GRIFF", "NITA", "JESSIE", "PENNY", "CROW", "AMBER", "BULL", "DARRYL",
     "CARL", "CLANCY", "LOLA", "EVE", "BERRY", "PEARL", "LUMI", "RUBY",
-    "CHUCK", "MINA", "CHESTER",
+    "MINA", "CHESTER", "NORI", "MICO", "KAZE", "ANGELO", "PIERCE",
   ]);
   const LOW_HEIST_DPS = new Set([
     "POCO", "GUS", "GENE", "SPROUT", "TICK", "MORTIS", "SANDY", "GRAY",
@@ -178,6 +185,7 @@
 
   const TIER_RANK = { S: 6, A: 5, B: 4, C: 3, D: 2, F: 1 };
   const TIER_BONUS = { S: 8, A: 4, B: 0, C: -4, D: -9, F: -14 };
+  const TIER_VAL = { S: 0.055, A: 0.025, B: 0.0, C: -0.035, D: -0.075, F: -0.115 };
 
   const MAP_API_IDS_FALLBACK = {
     flaring_phoenix: 15000440,
@@ -213,7 +221,7 @@
       pickPrompt: (n, team) => `Pick #${n} — ${team}`,
       draftDone: "Draft complete",
       blue: "BLUE", red: "RED", blueFirst: "BLUE 1st", redFirst: "RED 1st",
-      searchMap: "Search map...", searchBrawler: "RU / EN...",
+      searchMap: "Search map...", searchBrawler: "найти 🔍",
       recsTitle: "RECOMMENDATIONS", banRecsHeader: "BAN RECOMMENDATIONS",
       showAllMeta: "Show full meta",
       favHint: "Click a brawler to add or remove it from favorites. Favorites are saved to config.json automatically.",
@@ -240,6 +248,8 @@
         rankedAmazing: "★ Amazing on map", rankedGood: "Good on map", mapWeak: "Weak on map",
         noGadget: "No Gadget", noSP: "No SP", noHC: "No HC",
         noGear: "No Gear", noBuffies: "No Buffies",
+        punishRisk: "Punish risk:", safePick: "Hard to counter",
+        laneBalance: "Lane balance", offMap: "Off-map pick", heistDps: "Safe DPS",
       },
       banRecsTitle: "Ban targets",
       banKeepFirst: "Keep for your 1st pick", banOwned: "You own it",
@@ -253,6 +263,7 @@
       laneHintSide: "push your lane, take 1v1s",
       laneHintBoth: "support mid or hold the flank",
       enemyTurnTitle: (n) => `Enemy turn (Pick #${n} — RED)`,
+      enemyPickLabel: "⚔ ENEMY PICK",
       enemyTurnSub: "Pick suggestions are shown for allies only.",
       previewAllyBtn: (n) => `Preview ally Pick #${n}`,
       draftDoneSub: "All picks locked — check your brawler gameplan above.",
@@ -277,7 +288,7 @@
       pickPrompt: (n, team) => `Пик #${n} — ${team}`,
       draftDone: "Драфт завершён",
       blue: "СИНИЕ", red: "КРАСНЫЕ", blueFirst: "СИНИЕ 1-е", redFirst: "КРАСНЫЕ 1-е",
-      searchMap: "Поиск карты...", searchBrawler: "RU / EN...",
+      searchMap: "Поиск карты...", searchBrawler: "найти 🔍",
       recsTitle: "РЕКОМЕНДАЦИИ", banRecsHeader: "ПРЕДЛОЖЕНИЯ ПО БАНАМ",
       showAllMeta: "Вся мета",
       favHint: "Нажми на бойца, чтобы добавить или убрать его из избранного. Избранное сразу сохраняется в config.json.",
@@ -304,6 +315,8 @@
         rankedAmazing: "★ Amazing на карте", rankedGood: "Good на карте", mapWeak: "Слаб на карте",
         noGadget: "Нет гаджета", noSP: "Нет пассивки", noHC: "Нет гиперзаряда",
         noGear: "Нет гирсов", noBuffies: "Нет баффи",
+        punishRisk: "Риск ответа:", safePick: "Трудно законтрить",
+        laneBalance: "Баланс линий", offMap: "Не для этой карты", heistDps: "Урон по сейфу",
       },
       banRecsTitle: "Кого забанить",
       banKeepFirst: "Оставь себе на 1-й", banOwned: "Есть у тебя",
@@ -317,6 +330,7 @@
       laneHintSide: "дави свой фланг, играй 1v1",
       laneHintBoth: "по ситуации: центр или фланг",
       enemyTurnTitle: (n) => `Ход противника (Пик #${n} — КРАСНЫЕ)`,
+      enemyPickLabel: "⚔ ПИК ВРАГА",
       enemyTurnSub: "Подсказки по пику показываются только для союзников.",
       previewAllyBtn: (n) => `Показать варианты для союзников (Пик #${n})`,
       draftDoneSub: "Все пики сделаны — комплексный совет по твоему бравлеру показан выше.",
@@ -373,6 +387,7 @@
   const MODE_SCORE_MEAN = 5.85;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const mapZCache = new WeakMap();
+  const mapViabilityCache = new WeakMap();
 
   function statPlp(b) {
     const p = b?.plp;
@@ -396,7 +411,11 @@
       const mu = vals.reduce((s, x) => s + x, 0) / n;
       const sd = Math.sqrt(vals.reduce((s, x) => s + (x - mu) ** 2, 0) / n) || 0.5;
       const maxCount = Math.max(1, ...counts);
-      stat = { mu, sd, n: vals.length, maxCount };
+      const sortedScores = [...vals].sort((a, c) => c - a);
+      const maxScore = sortedScores[0] ?? 8.5;
+      const minScore = sortedScores[sortedScores.length - 1] ?? 5.0;
+      const battles = Number(map.battleCount) || Math.max(5000, counts.reduce((s, x) => s + x, 0) / 6);
+      stat = { mu, sd, n: vals.length, maxCount, sortedScores, maxScore, minScore, battles };
       mapZCache.set(map, stat);
     }
     return stat;
@@ -420,21 +439,27 @@
   function hasTag(b, tag) {
     return Array.isArray(b?.tags) && b.tags.includes(tag);
   }
+  function hasRole(b, role) {
+    return Array.isArray(b?.loadout?.roles) && b.loadout.roles.includes(role);
+  }
+  function getMapRoles(b) {
+    return Array.isArray(b?.loadout?.mapRoles) ? b.loadout.mapRoles : [];
+  }
 
   function isHardAntiAggro(b) {
-    return HARD_ANTI_AGGRO.has(upName(b)) || hasTag(b, "anti_aggro");
+    return HARD_ANTI_AGGRO.has(upName(b)) || hasTag(b, "anti_aggro") || hasRole(b, "Assassin Counter");
   }
   function hasSelfPeel(b) {
     return SELF_PEEL.has(upName(b)) || isHardAntiAggro(b);
   }
   function isDiveAssassin(b) {
-    return DIVE_ASSASSINS.has(upName(b)) || b?.class === "assassin";
+    return DIVE_ASSASSINS.has(upName(b)) || b?.class === "assassin" || hasRole(b, "Assassin");
   }
   function isAntiTank(b) {
-    return ANTI_TANK.has(upName(b)) || hasTag(b, "anti_tank");
+    return ANTI_TANK.has(upName(b)) || hasTag(b, "anti_tank") || hasRole(b, "Tank Counter");
   }
   function isEarlyWallbreak(b) {
-    return EARLY_WALLBREAK.has(upName(b));
+    return EARLY_WALLBREAK.has(upName(b)) || hasRole(b, "Wall Breaker");
   }
   function isSpawner(b) {
     return SPAWNERS.has(upName(b)) || hasTag(b, "spawner");
@@ -451,20 +476,141 @@
   function isDiveVulnerable(b) {
     return isSquishy(b) && !isHardAntiAggro(b) && !hasSelfPeel(b);
   }
-
-  function getMapTraits(map) {
-    if (!map) return { isBushy: false, isWalled: false, isOpen: false, mode: "" };
-    const text = `${map.name || ""} ${map.nameRu || ""}`.toLowerCase();
-    const pref = new Set(map.preferredTags || []);
-    const isBushy = pref.has("bushy") || pref.has("bush") || /center stage|в центре|sneaky|зловредн|double swoosh|вжух|snake|змеин|hard rock|роковая/.test(text);
-    const isWalled = pref.has("thrower") || pref.has("walled") || pref.has("closed") ||
-      /belle|ущелье|hot potato|parallel|параллель|triple dribble|трипл|pinball|пинбол|pit stop|пит-стоп|dueling|муравь|flaring|феникс|layer cake|торт|canal|канал|goldarm|undermine|подрыв/.test(text);
-    const isOpen = pref.has("long_range") || pref.has("open") ||
-      /shooting star|падающая|out in the open|в чистом|new horizons|новые горизонты|bridge too far|моста|safe zone|укрытие|dry season|засуха|deep end|open zone|открыто|hideout/.test(text);
-    return { isBushy, isWalled, isOpen, mode: map.mode || "" };
+  function isThrower(b) {
+    return b?.class === "artillery" || hasRole(b, "Thrower") || hasTag(b, "thrower");
+  }
+  function isHeistDps(b) {
+    return HEIST_DPS.has(upName(b)) || hasRole(b, "Heist DPS");
+  }
+  function isTank(b) {
+    return b?.class === "tank" || (hasRole(b, "Tank") && b?.class !== "assassin");
   }
 
-  // === ЕДИНАЯ ОЦЕНКА МАТЧ-АПА 1v1 ===
+  function getMapTraits(map) {
+    if (!map) return { isBushy: false, isWalled: false, isOpen: false, pureOpen: false, mode: "" };
+    const text = `${map.name || ""} ${map.nameRu || ""}`.toLowerCase();
+    const pref = new Set(map.preferredTags || []);
+    const explicit = map.traits && typeof map.traits === "object" ? map.traits : {};
+    const pick = (key, fallback) => (typeof explicit[key] === "boolean" ? explicit[key] : fallback);
+    const isBushy = pick("bushy", pref.has("bushy") || pref.has("bush") || /center stage|в центре|sneaky|зловредн|double swoosh|вжух|snake|змеин|hard rock|роковая/.test(text));
+    const isWalled = pick("walled", pref.has("thrower") || pref.has("walled") || pref.has("closed") ||
+      /belle|ущелье|hot potato|parallel|параллель|triple dribble|трипл|pinball|пинбол|pit stop|пит-стоп|dueling|муравь|flaring|феникс|layer cake|торт|canal|канал|goldarm|undermine|подрыв/.test(text));
+    const isOpen = pick("open", pref.has("long_range") || pref.has("open") ||
+      /shooting star|падающая|out in the open|в чистом|new horizons|новые горизонты|bridge too far|моста|safe zone|укрытие|dry season|засуха|deep end|open zone|открыто|hideout|no excuses/.test(text));
+    return { isBushy, isWalled, isOpen, pureOpen: isOpen && !isWalled && !isBushy, mode: map.mode || "" };
+  }
+
+  // === СЛОЙ 0: ИГРАБЕЛЬНОСТЬ НА КАРТЕ И КОРЗИНЫ (A / B / C) ===
+  function getMapViability(b, map) {
+    if (!map) {
+      return {
+        v: 0.66, bucket: "A", rank: null, ms: null,
+        isAmazing: false, isGood: false, isTop: false,
+        hasMs: false, hasRanked: false, modeSt: null, mapFit: 0,
+      };
+    }
+    let perMap = mapViabilityCache.get(map);
+    if (!perMap) {
+      perMap = new Map();
+      mapViabilityCache.set(map, perMap);
+    }
+    const cached = perMap.get(b.id);
+    if (cached) return cached;
+
+    const mt = getMapTraits(map);
+    const uName = upName(b);
+    const cls = b.class || "damage_dealer";
+    const summary = getMapStatsSummary(map);
+    const hasMs = !!(summary && summary.n >= 15);
+    const ranked = map.ranked || null;
+    const isAmazing = !!(ranked && Array.isArray(ranked.amazing) && ranked.amazing.includes(b.id));
+    const isGood = !!(ranked && Array.isArray(ranked.good) && ranked.good.includes(b.id));
+    const hasRanked = !!(ranked && ((ranked.amazing || []).length || (ranked.good || []).length));
+    const isTop = Array.isArray(map.topPicks) && map.topPicks.includes(b.id);
+    const modeSt = modeMetaStats(map, b);
+    const rawMs = map.mapStats && map.mapStats[String(b.id)];
+    const ms = Array.isArray(rawMs) && Number.isFinite(rawMs[0])
+      ? {
+          score: Number(rawMs[0]),
+          wr: Number.isFinite(rawMs[1]) ? Number(rawMs[1]) : 0.5,
+          ur: Number.isFinite(rawMs[2]) ? Number(rawMs[2]) : 0,
+          count: Number(rawMs[3]) || 0,
+          maxCount: summary ? summary.maxCount : 1,
+        }
+      : null;
+
+    const tags = new Set(b.tags || []);
+    let mapFit = 0;
+    for (const pt of map.preferredTags || []) if (tags.has(pt)) mapFit += 5;
+    for (const nt of map.penalizedTags || []) if (tags.has(nt)) mapFit -= 8;
+
+    let v = 0.44;
+    let rank = null;
+
+    if (hasMs) {
+      const prior = clamp(summary.battles * 0.010, 120, 500);
+      const lowFloor = Math.max(4.8, summary.minScore - 0.15);
+      const denom = Math.max(2.2, summary.maxScore - lowFloor);
+
+      if (ms) {
+        rank = summary.sortedScores.filter((x) => x > ms.score).length + 1;
+        const scNorm = clamp((ms.score - lowFloor) / denom, 0, 1);
+        const wrSmooth = (ms.wr * ms.count + 0.50 * prior) / (ms.count + prior);
+        const wrAdj = clamp((wrSmooth - 0.50) * 0.85, -0.08, 0.09);
+        const urRel = ms.ur >= 0.030 ? 1.0 : (0.82 + 0.18 * (ms.ur / 0.030));
+        v = (0.43 + 0.42 * scNorm + wrAdj) * urRel;
+        if (isAmazing) v += 0.035;
+        else if (isGood) v += 0.018;
+        if (isTop) v += 0.025;
+        if (modeSt) v += clamp((modeSt[0] - MODE_SCORE_MEAN) * 0.010, -0.025, 0.025);
+      } else {
+        // Бойца нет в топ-50 карты — он вне меты карты (Корзина C, строгий потолок <= 0.42)
+        v = 0.24;
+        if (modeSt) v += clamp((modeSt[0] - MODE_SCORE_MEAN) * 0.022, -0.08, 0.08);
+        v += clamp(mapFit * 0.006, -0.10, 0.08);
+        if (isAmazing) v += 0.08;
+        else if (isGood) v += 0.05;
+        v = Math.min(v, 0.42);
+      }
+    } else {
+      // Карта без mapStats (например, Pinball Dreams / Ring of Fire)
+      v = 0.44;
+      if (isAmazing) v = 0.76;
+      else if (isGood) v = 0.64;
+      else if (hasRanked) v = 0.36;
+      if (isTop) v = Math.max(v + 0.05, 0.74);
+      if (modeSt) v += clamp((modeSt[0] - MODE_SCORE_MEAN) * 0.038, -0.12, 0.12);
+      v += clamp(mapFit * 0.008, -0.14, 0.11);
+    }
+
+    // Геометрические и режимные ограничители (работают всегда, даже при наличии шума в данных)
+    if (mt.pureOpen && PURE_MELEE_TANKS.has(uName)) {
+      v = Math.min(v * 0.60, 0.38);
+    }
+    if (mt.mode === "Heist") {
+      if (LOW_HEIST_DPS.has(uName) && (!ms || ms.ur < 0.04)) {
+        v *= 0.74;
+      } else if (isHeistDps(b) && !hasMs) {
+        v += 0.07;
+      }
+    } else if (mt.mode === "Hot Zone") {
+      if (isSingleShot(b) && cls === "marksman" && (!ms || (rank ?? 99) > 20)) {
+        v *= 0.78;
+      } else if ((ZONE_CONTROLLERS.has(uName) || cls === "controller") && !hasMs) {
+        v += 0.05;
+      }
+    } else if (mt.mode === "Bounty" && PURE_MELEE_TANKS.has(uName) && !mt.isBushy) {
+      v = Math.min(v * 0.65, 0.40);
+    }
+
+    v = clamp(v, 0.08, 0.96);
+    const bucket = v >= 0.62 ? "A" : (v >= 0.44 ? "B" : "C");
+    const out = { v, bucket, rank, ms, isAmazing, isGood, isTop, hasMs, hasRanked, modeSt, mapFit };
+    perMap.set(b.id, out);
+    return out;
+  }
+
+  // === СЛОЙ 1: КОНТЕКСТНАЯ ОЦЕНКА МАТЧ-АПА 1v1 С УЧЁТОМ ГЕОМЕТРИИ КАРТЫ ===
   function evaluateMatchup(myB, enB, map) {
     const myU = upName(myB);
     const enU = upName(enB);
@@ -472,51 +618,247 @@
     const enCls = enB.class || "damage_dealer";
     const mt = getMapTraits(map);
 
-    let diff = 0;
+    const diveScaleMy = mt.pureOpen
+      ? (LONG_RANGE_DIVE.has(myU) ? 0.85 : 0.55)
+      : (mt.isWalled || mt.isBushy ? 1.12 : 1.0);
+    const diveScaleEn = mt.pureOpen
+      ? (LONG_RANGE_DIVE.has(enU) ? 0.85 : 0.55)
+      : (mt.isWalled || mt.isBushy ? 1.12 : 1.0);
+    const throwScale = mt.pureOpen ? 0.45 : (mt.isWalled ? 1.15 : 0.90);
+    const wbScale = mt.pureOpen ? 0.25 : (mt.isWalled ? 1.20 : 0.75);
 
     const explicitBad = (myB.counteredBy || []).includes(enB.id) || (enB.counters || []).includes(myB.id);
-    const explicitGood = (myB.counters || []).includes(enB.id);
-    if (explicitBad) diff -= 14;
-    else if (explicitGood) diff += 13;
+    const explicitGood = (myB.counters || []).includes(enB.id) || (enB.counteredBy || []).includes(myB.id);
+    const explicit = explicitBad ? -11.0 : (explicitGood ? 10.0 : 0.0);
+
+    let trait = 0.0;
 
     if (isDiveAssassin(enB)) {
-      if (isHardAntiAggro(myB)) diff += 12;
-      else if (isDiveVulnerable(myB)) diff -= 18;
-      else if (isSquishy(myB) && hasSelfPeel(myB)) diff -= 5;
+      if (isHardAntiAggro(myB)) trait += 10.0 * diveScaleEn;
+      else if (isDiveVulnerable(myB)) trait -= 14.0 * diveScaleEn;
+      else if (isSquishy(myB) && hasSelfPeel(myB)) trait -= 3.5 * diveScaleEn;
     }
     if (isDiveAssassin(myB)) {
-      if (isHardAntiAggro(enB) || enCls === "tank") diff -= 14;
-      else if (isDiveVulnerable(enB)) diff += 13;
-      else if (isSquishy(enB) && hasSelfPeel(enB)) diff += 4;
+      if (isHardAntiAggro(enB) || isTank(enB)) trait -= 12.0 * Math.max(0.85, diveScaleMy);
+      else if (LOW_DPS_ASSASSINS.has(myU) && MELEE_BURST_DUELISTS.has(enU)) trait -= 10.5;
+      else if (isDiveVulnerable(enB)) trait += 11.0 * diveScaleMy;
+      else if (isSquishy(enB) && hasSelfPeel(enB)) trait += 3.0 * diveScaleMy;
+    }
+    if (MELEE_BURST_DUELISTS.has(myU) && LOW_DPS_ASSASSINS.has(enU)) {
+      trait += 9.0;
     }
 
-    if (enCls === "tank") {
-      if (isAntiTank(myB)) diff += 12;
-      else if (myCls === "marksman" && !mt.isWalled && !mt.isBushy) diff += 6;
-      else if (LOW_BURST.has(myU)) diff -= 8;
+    if (isTank(enB)) {
+      if (isAntiTank(myB)) trait += 11.0;
+      else if (myCls === "marksman" && mt.pureOpen) trait += 8.0;
+      else if (myCls === "marksman" && !mt.isWalled && !mt.isBushy) trait += 4.5;
+      else if (LOW_BURST.has(myU)) trait -= 8.0;
     }
-    if (myCls === "tank") {
-      if (isAntiTank(enB)) diff -= 15;
-      else if (enCls === "controller" && !isHardAntiAggro(myB)) diff -= 7;
-      else if (LOW_BURST.has(enU)) diff += 8;
-    }
-
-    if (enCls === "artillery") {
-      if (isEarlyWallbreak(myB)) diff += 10;
-      else if (isDiveAssassin(myB)) diff += 10;
-      else if (myCls === "marksman" || myCls === "controller") diff -= mt.isOpen && !mt.isWalled ? 3 : 10;
-    }
-    if (myCls === "artillery") {
-      if (isEarlyWallbreak(enB) || isDiveAssassin(enB)) diff -= 14;
-      else if ((enCls === "controller" || enCls === "marksman") && !isEarlyWallbreak(enB)) diff += mt.isOpen && !mt.isWalled ? 3 : 9;
+    if (isTank(myB)) {
+      if (isAntiTank(enB)) trait -= 13.0;
+      else if (enCls === "marksman" && mt.pureOpen) trait -= 9.0;
+      else if (enCls === "controller" && !isHardAntiAggro(myB)) trait -= 5.0;
+      else if (LOW_BURST.has(enU)) trait += 7.0;
     }
 
-    if (isSpawner(myB) && isSingleShot(enB)) diff += 8;
-    if (isSingleShot(myB) && isSpawner(enB)) diff -= 9;
-    if (isSplash(myB) && isSpawner(enB)) diff += 8;
-    if (isSpawner(myB) && isSplash(enB)) diff -= 6;
+    if (isThrower(enB)) {
+      if (isEarlyWallbreak(myB)) trait += 9.0 * wbScale;
+      else if (isDiveAssassin(myB)) trait += 9.0 * diveScaleMy;
+      else if (myCls === "marksman" || myCls === "controller") trait -= 8.0 * throwScale;
+    }
+    if (isThrower(myB)) {
+      if (isEarlyWallbreak(enB)) trait -= 11.0 * wbScale;
+      else if (isDiveAssassin(enB)) trait -= 12.0 * diveScaleEn;
+      else if ((enCls === "controller" || enCls === "marksman") && !isEarlyWallbreak(enB)) trait += 8.0 * throwScale;
+    }
 
-    return Math.max(-22, Math.min(20, diff));
+    if (isSpawner(myB) && isSingleShot(enB)) trait += 7.5;
+    if (isSingleShot(myB) && isSpawner(enB)) trait -= 8.0;
+    if (isSplash(myB) && isSpawner(enB)) trait += 7.0;
+    if (isSpawner(myB) && isSplash(enB)) trait -= 5.5;
+
+    // Сглаженное объединение: без двойного счёта при совпадении знаков
+    let total;
+    if (explicit * trait > 0) {
+      total = explicit > 0
+        ? Math.max(explicit, trait) + 0.35 * Math.min(explicit, trait)
+        : Math.min(explicit, trait) + 0.35 * Math.max(explicit, trait);
+    } else {
+      total = explicit + trait;
+    }
+
+    return clamp(total, -18.0, 18.0);
+  }
+
+  // === ОПТИМАЛЬНАЯ РАССТАНОВКА ЛИНИЙ 3x3 (перебор всех перестановок) ===
+  function _permutations(arr, k) {
+    if (k === 0) return [[]];
+    const out = [];
+    for (let i = 0; i < arr.length; i++) {
+      const rest = arr.slice(0, i).concat(arr.slice(i + 1));
+      for (const tail of _permutations(rest, k - 1)) out.push([arr[i], ...tail]);
+    }
+    return out;
+  }
+
+  function computeOptimalLaneMatchup(b, allies, enemies, map) {
+    if (!enemies.length) return { eff: 0, assignedVal: 0, worstVal: 0, avgVal: 0, assignedEnemy: null };
+    const myVals = enemies.map((e) => evaluateMatchup(b, e, map));
+    const worstVal = Math.min(...myVals);
+    const avgVal = myVals.reduce((s, x) => s + x, 0) / myVals.length;
+    let bestEnemyIdx = 0;
+    for (let i = 1; i < myVals.length; i++) if (myVals[i] > myVals[bestEnemyIdx]) bestEnemyIdx = i;
+
+    if (!allies.length || enemies.length === 1) {
+      return { eff: avgVal, assignedVal: avgVal, worstVal, avgVal, assignedEnemy: enemies[bestEnemyIdx] };
+    }
+
+    const team = [...allies, b];
+    const bIdx = team.length - 1;
+    const M = team.map((a) => enemies.map((e) => evaluateMatchup(a, e, map)));
+    const enIndices = enemies.map((_, i) => i);
+
+    let bestTeamSum = -1e9;
+    let bestAssignB = avgVal;
+    let bestAssignEnemy = enemies[bestEnemyIdx];
+
+    if (team.length <= enemies.length) {
+      const perms = _permutations(enIndices, team.length);
+      for (const perm of perms) {
+        let tot = 0;
+        for (let i = 0; i < team.length; i++) tot += M[i][perm[i]];
+        if (tot > bestTeamSum) {
+          bestTeamSum = tot;
+          bestAssignB = M[bIdx][perm[bIdx]];
+          bestAssignEnemy = enemies[perm[bIdx]];
+        }
+      }
+    } else {
+      const k = enemies.length;
+      const perms = _permutations(enIndices, k);
+      const otherAllies = allies.map((_, i) => i);
+      const combos = [];
+      if (k === 1) {
+        combos.push([bIdx]);
+      } else if (k === 2) {
+        for (const oi of otherAllies) combos.push([oi, bIdx]);
+      } else {
+        combos.push([...otherAllies.slice(0, k - 1), bIdx]);
+      }
+      for (const sub of combos) {
+        for (const perm of perms) {
+          let tot = 0;
+          for (let i = 0; i < k; i++) tot += M[sub[i]][perm[i]];
+          if (tot > bestTeamSum) {
+            bestTeamSum = tot;
+            bestAssignB = M[bIdx][perm[k - 1]];
+            bestAssignEnemy = enemies[perm[k - 1]];
+          }
+        }
+      }
+    }
+
+    const eff = 0.60 * bestAssignB + 0.25 * avgVal + 0.15 * worstVal;
+    return { eff, assignedVal: bestAssignB, worstVal, avgVal, assignedEnemy: bestAssignEnemy };
+  }
+
+  // Новый гайд показывает цель по линии; берём врага из оптимальной расстановки.
+  function getAssignedLaneEnemy(b, allies, enemies, map) {
+    if (!enemies || !enemies.length) return null;
+    const res = computeOptimalLaneMatchup(b, allies, enemies, map);
+    const assigned = res && res.assignedEnemy ? { enemy: res.assignedEnemy, val: res.assignedVal } : null;
+    if (assigned && assigned.val >= 2) return assigned;
+    // Не назначаем проигрышную дуэль как «твою цель» — если есть реально выгодный враг, показываем его
+    let bestDirect = null;
+    for (const e of enemies) {
+      const v = evaluateMatchup(b, e, map);
+      if (!bestDirect || v > bestDirect.val) bestDirect = { enemy: e, val: v };
+    }
+    return bestDirect && bestDirect.val >= 4 ? bestDirect : null;
+  }
+
+  // === СЛОЙ 2: КОНТЕКСТ ДРАФТА И 1-ШАГОВЫЙ MINIMAX LOOKAHEAD ===
+  function buildDraftContext(map, curSlot, allies, enemies, bans) {
+    const taken = new Set([
+      ...allies.map((x) => x.id),
+      ...enemies.map((x) => x.id),
+      ...bans.map((x) => x.id),
+    ]);
+    const enemyMapPool = [];
+    if (map) {
+      for (const cand of state.meta.brawlers) {
+        if (taken.has(cand.id)) continue;
+        const cv = getMapViability(cand, map);
+        if (cv.v >= 0.46) enemyMapPool.push({ v: cv.v, b: cand });
+      }
+      enemyMapPool.sort((a, c) => c.v - a.v);
+    }
+    return {
+      map,
+      curSlot,
+      enemyMapPool: enemyMapPool.slice(0, 18),
+    };
+  }
+
+  function computeMinimaxSafety(b, map, curSlot, allies, enemies, bans, draftCtx) {
+    const ctx = draftCtx || buildDraftContext(map, curSlot, allies, enemies, bans);
+    const pool = ctx.enemyMapPool || [];
+    if (!pool.length) {
+      return { safetyMult: 1.0, effPunish: 0, topThreat: null, topPunish: 0, blocksSweep: false };
+    }
+
+    const punishes = [];
+    let blocksSweep = false;
+
+    for (const item of pool) {
+      const ecand = item.b;
+      if (ecand.id === b.id) continue;
+      const ev = item.v;
+      const muSelf = evaluateMatchup(b, ecand, map);
+      const pSelf = Math.max(0, -muSelf);
+
+      let teamVuln = 0;
+      let alliesAllVuln = allies.length >= 1;
+      for (const a of allies) {
+        const amu = evaluateMatchup(a, ecand, map);
+        if (amu <= -7.0) teamVuln++;
+        else alliesAllVuln = false;
+      }
+      if (muSelf <= -7.0) teamVuln++;
+
+      let pTeam = 0;
+      if (teamVuln >= 2) {
+        if (muSelf <= -6.5) {
+          pTeam = 7.5 * (teamVuln - 1);
+        } else if ((curSlot === 3 || curSlot === 4) && alliesAllVuln && muSelf < 5.0) {
+          pTeam = 5.0;
+        }
+      }
+      if ((curSlot === 3 || curSlot === 4) && alliesAllVuln && muSelf >= 6.5 && ev >= 0.60) {
+        blocksSweep = true;
+      }
+
+      punishes.push({ score: ev * (pSelf + pTeam), b: ecand, pSelf });
+    }
+
+    punishes.sort((a, c) => c.score - a.score);
+    if (!punishes.length) {
+      return { safetyMult: 1.0, effPunish: 0, topThreat: null, topPunish: 0, blocksSweep };
+    }
+
+    const p1 = punishes[0].score;
+    const p2 = punishes.length > 1 ? punishes[1].score : p1;
+    const effPunish = 0.65 * p1 + 0.35 * p2;
+    const lam = curSlot === 0 ? 0.017 : (curSlot === 3 || curSlot === 4 ? 0.014 : 0.011);
+    const safetyMult = clamp(1.0 + (5.0 - effPunish) * lam, 0.70, 1.07);
+
+    return {
+      safetyMult,
+      effPunish,
+      topThreat: punishes[0].b,
+      topPunish: p1,
+      blocksSweep,
+    };
   }
 
   function explainMatchup(myB, enB, map, val, isRu) {
@@ -650,7 +992,6 @@
     applyScale();
     bindEvents();
     renderAll();
-    document.getElementById("mapSearchInput").focus();
     // Profile Sync запускается автоматически при старте, если сохранены тег и токен.
     if (state.config.playerTag && state.config.hasToken) syncProfile();
   }
@@ -709,7 +1050,7 @@
     state.lastGuidedPickId = null;
     document.getElementById("brawlerSearchInput").value = "";
     renderAll();
-    document.getElementById("mapSearchInput").focus();
+    document.getElementById("brawlerSearchInput").focus();
   }
 
   function onTileClick(brawlerId) {
@@ -743,7 +1084,7 @@
     renderAll();
   }
 
-  function scoreBrawler(b, slotOverride = null, applyOwnAccountPenalties = true, neutralSlot = false) {
+  function scoreBrawler(b, slotOverride = null, applyOwnAccountPenalties = true, neutralSlot = false, draftCtx = null) {
     const order = getOrderTeams();
     const curSlot = slotOverride !== null
       ? slotOverride
@@ -764,99 +1105,49 @@
       if (!reasons.some((r) => r.text === text)) reasons.push({ text, kind, priority });
     };
 
-    let score = 58;
     const uName = upName(b);
     const cls = b.class || "damage_dealer";
     const map = state.selectedMap;
     const mt = getMapTraits(map);
+    const isFirstPick = !neutralSlot && curSlot === 0;
+    const isLastPick = !neutralSlot && curSlot === 5;
 
-    // 1. Сила бойца по мете
+    // 1. Слой 0: Играбельность на карте и жёсткая воронка корзин A / B / C
+    const mv = getMapViability(b, map);
+    const mapV = mv.v;
+    const bucket = mv.bucket;
+
+    let bucketGate = 1.0;
+    if (bucket === "B") {
+      bucketGate = isLastPick ? 0.96 : (isFirstPick ? 0.82 : 0.90);
+    } else if (bucket === "C") {
+      bucketGate = isLastPick ? 0.56 : 0.48;
+      addReason(map && mv.hasMs && !mv.ms ? t().reasons.offMap : t().reasons.mapWeak, "warn", 6);
+    }
+
+    if (map && bucket !== "C") {
+      if (mv.isAmazing && (!mv.hasMs || mv.ms)) {
+        addReason(t().reasons.rankedAmazing, "good", 4);
+      } else if ((mv.rank !== null && mv.rank <= 6) || mv.isTop) {
+        addReason(t().reasons.mapTop, "good", 4);
+      } else if (mv.isGood && (!mv.hasMs || mv.ms)) {
+        addReason(t().reasons.rankedGood, "good", 3);
+      } else if (!mv.hasMs && mv.mapFit >= 9) {
+        addReason(t().reasons.goodMap, "good", 2);
+      } else if (bucket === "B" && mv.v < 0.50) {
+        addReason(t().reasons.mapWeak, "warn", 2);
+      }
+    }
+
+    // 2. Общая сила в мете (Тир первичен, сглаженный PLP — только мягкая поправка)
     const tier = getTier(b);
     const plp = statPlp(b);
-    if (plp) {
-      score += clamp((plp.score - PLP_SCORE_MEAN) * 1.7 + (plp.wr - 0.498) * 20, -10, 9);
-    } else {
-      score += TIER_BONUS[tier] ?? 0;
-    }
-    if (tier === "S") addReason("S-Tier", "good", 2);
+    const plpAdj = plp ? clamp((plp.score - PLP_SCORE_MEAN) * 0.006, -0.025, 0.025) : 0;
+    const metaMult = 1.0 + (TIER_VAL[tier] ?? 0) * 0.70 + plpAdj;
+    if (tier === "S" && bucket !== "C") addReason("S-Tier", "good", 2);
     else if (tier === "D" || tier === "F") addReason(`${tier}-Tier`, "warn", 2);
 
-    // 2. Карта
-    if (map) {
-      const ranked = map.ranked || null;
-      const isAmazing = !!(ranked && Array.isArray(ranked.amazing) && ranked.amazing.includes(b.id));
-      const isGood = !!(ranked && Array.isArray(ranked.good) && ranked.good.includes(b.id));
-      const hasRanked = !!(ranked && ((ranked.amazing || []).length || (ranked.good || []).length));
-      const isTop = Array.isArray(map.topPicks) && map.topPicks.includes(b.id);
-      const mapZ = mapStatsZ(map, b);
-      const modeSt = modeMetaStats(map, b);
-      const dataDriven = !!(mapZ || hasRanked);
-
-      if (mapZ) {
-        const conf = clamp(mapZ.count / 300, 0.45, 1);
-        score += clamp(mapZ.z * 3.0, -6, 13) * conf;
-        if (mapZ.z >= 1.5) addReason(t().reasons.mapTop, "good", 4);
-        else if (mapZ.z <= -0.7 && !isTop) addReason(t().reasons.mapWeak, "warn", 2);
-      }
-      if (isAmazing || isGood) {
-        if (isAmazing) { score += mapZ ? 5 : 10; addReason(t().reasons.rankedAmazing, "good", 5); }
-        else { score += mapZ ? 2.5 : 5; addReason(t().reasons.rankedGood, "good", 3); }
-      } else if (hasRanked && !mapZ && !isTop) {
-        score -= 3;
-      }
-      if (modeSt) {
-        const k = mapZ ? 0.9 : 1.4;
-        score += clamp((modeSt[0] - MODE_SCORE_MEAN) * k, mapZ ? -3 : -4, mapZ ? 4 : 5);
-        if (!dataDriven && modeSt[0] >= 7.0) addReason(t().reasons.modeFit, "good", 2);
-      }
-      if (isTop) {
-        if (mapZ) score += 3;
-        else if (!hasRanked) score += 10;
-        if (!isAmazing && !isGood) addReason(t().reasons.mapTop, "good", 4);
-      }
-
-      if (!dataDriven) {
-        const tags = new Set(b.tags || []);
-        let mapFit = 0;
-        for (const pt of map.preferredTags || []) if (tags.has(pt)) mapFit += 5;
-        for (const nt of map.penalizedTags || []) if (tags.has(nt)) mapFit -= 9;
-        score += clamp(mapFit, -16, 16);
-        if (mapFit >= 9 && !isTop) addReason(t().reasons.goodMap, "good", 2);
-        else if (mapFit <= -8) addReason(t().reasons.badMap, "warn", 3);
-      }
-
-      const heur = dataDriven ? 0.4 : 1;
-      const addH = (v) => { score += v * heur; };
-      if (mt.mode === "Knockout") {
-        if ((cls === "marksman" || hasSelfPeel(b) || isHardAntiAggro(b)) && !PURE_MELEE_TANKS.has(uName)) addH(4);
-        if (PURE_MELEE_TANKS.has(uName) && !mt.isBushy) addH(-9);
-      } else if (mt.mode === "Bounty") {
-        if (cls === "marksman" || (isDiveAssassin(b) && enemies.some((e) => e.class === "marksman" || e.class === "artillery"))) addH(5);
-        if (PURE_MELEE_TANKS.has(uName)) addH(-10);
-      } else if (mt.mode === "Brawl Ball") {
-        if (isHardAntiAggro(b) || isAntiTank(b) || isEarlyWallbreak(b)) addH(5);
-        if (cls === "marksman" && !isEarlyWallbreak(b) && !mt.isOpen) addH(-6);
-      } else if (mt.mode === "Gem Grab") {
-        if (cls === "controller" || SAFE_FIRST_PICKS.has(uName)) addH(4);
-      } else if (mt.mode === "Hot Zone") {
-        if (ZONE_CONTROLLERS.has(uName) || cls === "controller") {
-          addH(7);
-          if (!isTop) addReason(t().reasons.modeFit, "good", 2);
-        }
-        if (isSingleShot(b) && cls === "marksman") addH(-8);
-      } else if (mt.mode === "Heist") {
-        if (HEIST_DPS.has(uName)) {
-          addH(12);
-          addReason(t().reasons.modeFit, "good", 4);
-        }
-        if (LOW_HEIST_DPS.has(uName)) {
-          addH(-14);
-          addReason(t().reasons.badMap, "warn", 4);
-        }
-      }
-    }
-
-    // 3. Единый расчёт матч-апов против всех врагов
+    // 3. Слой 1: Контекстные матч-апы + оптимальная расстановка линий 3x3
     const matchupList = enemies.map((eb) => ({
       enemy: eb,
       val: evaluateMatchup(b, eb, map),
@@ -865,121 +1156,151 @@
     const counteredByIds = [];
     let goodCount = 0;
     let badCount = 0;
-
-    const slotCounterMult = neutralSlot ? 1 : (curSlot === 5 ? 1.25 : curSlot >= 3 ? 1.12 : 0.95);
-
     for (const m of matchupList) {
-      if (m.val >= 7) {
+      if (m.val >= 6.5) {
         goodCount++;
         counteredIcons.push(m.enemy.id);
-        score += m.val * 0.72 * slotCounterMult;
-      } else if (m.val <= -7) {
+      } else if (m.val <= -6.5) {
         badCount++;
         counteredByIds.push(m.enemy.id);
-        score += m.val * 0.95 * slotCounterMult;
-      } else {
-        score += m.val * 0.4;
       }
     }
 
-    // 4. Логика по номеру слота
-    const bannedAntiTanks = bannedBrawlers.filter(isAntiTank).length;
-    const bannedDive = bannedBrawlers.filter(isDiveAssassin).length;
+    let matchupMult = 1.0;
+    if (enemies.length) {
+      const laneRes = computeOptimalLaneMatchup(b, allies, enemies, map);
+      const slotW = neutralSlot ? 1.0 : (isLastPick ? 1.26 : (curSlot >= 3 ? 1.10 : 0.92));
+      let mDelta = (laneRes.eff / 18.0) * 0.21 * slotW;
+      if (isLastPick) {
+        if (goodCount >= 2 && badCount === 0) {
+          mDelta += goodCount >= 3 ? 0.11 : 0.07;
+          addReason(t().reasons.multiCounter, "good", 5);
+        }
+        if (badCount >= 1) mDelta -= 0.07 * badCount;
+      } else if (badCount >= 2) {
+        mDelta -= 0.06;
+      }
+      matchupMult = clamp(1.0 + mDelta, 0.65, 1.26);
+    }
 
-    if (!neutralSlot && curSlot === 0) {
-      if (SAFE_FIRST_PICKS.has(uName) || hasTag(b, "safe_first")) {
-        score += 10;
-        addReason(t().reasons.safeFirst, "good", 4);
-      }
-      if (RISKY_FIRST_PICKS.has(uName) || hasTag(b, "risky_first")) {
-        let riskPen = 16;
-        if (cls === "tank" && bannedAntiTanks >= 2) riskPen = 7;
-        if (cls === "artillery" && bannedDive >= 2) riskPen = 8;
-        score -= riskPen;
-        addReason(t().reasons.riskyFirst, "warn", 4);
-      }
-    } else if (!neutralSlot && (curSlot === 3 || curSlot === 4)) {
-      const teamHasAntiAggro = allies.some(isHardAntiAggro);
-      const teamAllSquishy = allies.length >= 1 && allies.every((a) => isSquishy(a) && !isHardAntiAggro(a));
-      if (teamAllSquishy && !teamHasAntiAggro && bannedDive < 3) {
-        if (isHardAntiAggro(b)) {
-          score += 9;
-          addReason(t().reasons.antiLastPick, "good", 3);
-        } else if (isDiveVulnerable(b)) {
-          score -= 11;
-          addReason(t().reasons.sharedWeakness, "warn", 4);
+    // 4. Слой 2A: Ролевой планировщик и баланс композиции 3v3
+    let compMult = 1.0;
+    const allTeam = [...allies, b];
+    const bMapRoles = getMapRoles(b);
+    const isPureMid = (x) => {
+      const mr = getMapRoles(x);
+      return mr.length === 1 && mr[0] === "Mid Lane";
+    };
+    const pureMids = allTeam.filter(isPureMid).length;
+
+    if (isPureMid(b)) {
+      if (mt.pureOpen && (mt.mode === "Bounty" || mt.mode === "Knockout" || mt.mode === "Heist")) {
+        if (pureMids >= 3) compMult *= 0.93;
+      } else {
+        if (pureMids === 2) compMult *= 0.92;
+        else if (pureMids >= 3) {
+          compMult *= 0.78;
+          addReason(t().reasons.dupRole, "warn", 4);
         }
       }
-    } else if (!neutralSlot && curSlot === 5) {
-      if (goodCount >= 2 && badCount === 0) {
-        score += goodCount === 3 ? 18 : 12;
-        addReason(t().reasons.multiCounter, "good", 5);
-      }
-      if (badCount >= 1) {
-        score -= badCount * 9;
+    } else if (allies.length >= 1) {
+      const teamHasMid = allies.some((a) => getMapRoles(a).includes("Mid Lane"));
+      const teamHasSide = allies.some((a) => getMapRoles(a).includes("Side Lane"));
+      if (!teamHasMid && bMapRoles.includes("Mid Lane")) compMult *= 1.04;
+      if (!teamHasSide && bMapRoles.includes("Side Lane")) compMult *= 1.03;
+    }
+
+    // Жёсткие вето на дубли критических ролей
+    if (isThrower(b) && allies.some(isThrower)) {
+      compMult *= 0.70;
+      addReason(t().reasons.dupRole, "warn", 5);
+    }
+    if (cls === "support" && allies.some((a) => a.class === "support")) {
+      compMult *= 0.82;
+      addReason(t().reasons.dupRole, "warn", 4);
+    }
+    if (isTank(b) && allies.some(isTank) && enemies.some(isAntiTank)) {
+      compMult *= 0.75;
+      addReason(t().reasons.sharedWeakness, "warn", 5);
+    }
+
+    // Обязательная роль режима (урон по сейфу в Ограблении)
+    if (mt.mode === "Heist") {
+      const alliesHeistDps = allies.filter(isHeistDps).length;
+      if (alliesHeistDps === 0 && allies.length >= 1) {
+        if (isHeistDps(b)) {
+          compMult *= 1.08;
+          addReason(t().reasons.heistDps, "good", 4);
+        } else if (LOW_HEIST_DPS.has(uName)) {
+          compMult *= 0.78;
+          addReason(t().reasons.badMap, "warn", 4);
+        }
       }
     }
 
-    // 5. Общие уязвимости и ремонт команды
+    // Закрытие дыр команды против открытых врагов
     const enemyHasDive = enemies.some(isDiveAssassin);
-    const enemyHasTank = enemies.some((e) => e.class === "tank");
-    const enemyHasThrower = enemies.some((e) => e.class === "artillery");
-    const alliesWeakToDive = allies.filter(isDiveVulnerable).length;
+    const enemyHasTank = enemies.some(isTank);
+    const enemyHasThrower = enemies.some(isThrower);
     const teamHasAntiAggro = allies.some(isHardAntiAggro);
     const teamHasAntiTank = allies.some(isAntiTank);
     const teamHasThrowerAnswer = allies.some((a) => isEarlyWallbreak(a) || isDiveAssassin(a));
 
-    if (enemyHasDive) {
-      if (alliesWeakToDive >= 1 && !teamHasAntiAggro) {
-        if (isHardAntiAggro(b) && badCount === 0) {
-          score += 12;
-          addReason(t().reasons.savesComp, "good", 5);
-        } else if (isDiveVulnerable(b)) {
-          score -= 14;
-          addReason(t().reasons.sharedWeakness, "warn", 5);
-        }
+    if (enemyHasDive && allies.some(isDiveVulnerable) && !teamHasAntiAggro) {
+      if (isHardAntiAggro(b) && badCount === 0) {
+        compMult *= 1.08;
+        addReason(t().reasons.savesComp, "good", 5);
+      } else if (isDiveVulnerable(b)) {
+        compMult *= 0.82;
+        addReason(t().reasons.sharedWeakness, "warn", 5);
       }
     }
     if (enemyHasTank && !teamHasAntiTank && isAntiTank(b) && badCount === 0) {
-      score += 8;
+      compMult *= 1.07;
       addReason(t().reasons.savesComp, "good", 4);
     }
-    if (enemyHasThrower && !teamHasThrowerAnswer && (isEarlyWallbreak(b) || isDiveAssassin(b)) && badCount === 0) {
-      score += 7;
+    if (enemyHasThrower && mt.isWalled && !teamHasThrowerAnswer && (isEarlyWallbreak(b) || isDiveAssassin(b)) && badCount === 0) {
+      compMult *= 1.06;
+      addReason(t().reasons.savesComp, "good", 4);
     }
 
-    // 6. Синергии и дубли ролей
+    // Синергии с союзниками
     const synergyIcons = [];
     for (const ab of allies) {
       if ((b.synergies || []).includes(ab.id) || (ab.synergies || []).includes(b.id)) {
-        score += 7;
+        synergyIcons.push(ab.id);
+      } else if ((HEAL_SUPPORTS.has(uName) || hasTag(b, "healer")) && isTank(ab)) {
+        synergyIcons.push(ab.id);
+      } else if (SHIELD_SUPPORTS.has(uName) && (isDiveAssassin(ab) || isTank(ab))) {
         synergyIcons.push(ab.id);
       }
-      if ((HEAL_SUPPORTS.has(uName) || hasTag(b, "healer")) && ab.class === "tank") {
-        score += 8;
-        if (!synergyIcons.includes(ab.id)) synergyIcons.push(ab.id);
+    }
+    if (synergyIcons.length) {
+      compMult *= 1.0 + Math.min(0.08, 0.045 * synergyIcons.length);
+    }
+    compMult = clamp(compMult, 0.62, 1.18);
+
+    // 5. Слой 2B: 1-шаговый Minimax Lookahead (защита от следующего пика / ластпика врага)
+    let safetyMult = 1.0;
+    if (!neutralSlot && curSlot < 5 && map) {
+      const mm = computeMinimaxSafety(b, map, curSlot, allies, enemies, bannedBrawlers, draftCtx);
+      safetyMult = mm.safetyMult;
+      if (mm.blocksSweep) {
+        safetyMult = clamp(safetyMult * 1.05, 0.70, 1.09);
+        addReason(t().reasons.antiLastPick, "good", 5);
       }
-      if (SHIELD_SUPPORTS.has(uName) && (ab.class === "assassin" || ab.class === "tank")) {
-        score += 7;
-        if (!synergyIcons.includes(ab.id)) synergyIcons.push(ab.id);
-      }
-      if (cls === "artillery" && ab.class === "artillery") {
-        score -= 16;
-        addReason(t().reasons.dupRole, "warn", 4);
-      }
-      if (cls === "support" && ab.class === "support") {
-        score -= 12;
-        addReason(t().reasons.dupRole, "warn", 3);
-      }
-      if (cls === "tank" && ab.class === "tank" && enemies.some(isAntiTank)) {
-        score -= 14;
-        addReason(t().reasons.sharedWeakness, "warn", 4);
+      if (mm.topThreat && mm.topPunish >= 7.8) {
+        addReason(`${t().reasons.punishRisk} ${bName(mm.topThreat)}`, "warn", isFirstPick ? 5 : 4);
+      } else if (bucket === "A" && mm.effPunish <= 3.6) {
+        addReason(isFirstPick ? t().reasons.safeFirst : t().reasons.safePick, "good", 4);
       }
     }
 
     if (goodCount === 1) {
       const bestEnemy = [...matchupList].sort((a, c) => c.val - a.val)[0]?.enemy;
       if (bestEnemy) addReason(`${t().reasons.counters} ${bName(bestEnemy)}`, "good", 4);
+    } else if (goodCount >= 2 && !isLastPick) {
+      addReason(t().reasons.multiCounter, "good", 4);
     }
     if (badCount > 0) {
       const worstEnemy = [...matchupList].sort((a, c) => a.val - c.val)[0]?.enemy;
@@ -990,7 +1311,8 @@
       if (firstSyn) addReason(`${t().reasons.synergy}: ${bName(firstSyn)}`, "good", 3);
     }
 
-    // 7. Прокачка аккаунта (только для своего слота)
+    // 6. Прокачка аккаунта (мультипликативный штраф только для своего слота)
+    let accountMult = 1.0;
     const pb = applyOwnAccountPenalties ? state.playerBrawlers.get(b.id) : null;
     if (pb) {
       const hasGadget = (pb.gadgets || []).length > 0;
@@ -999,25 +1321,34 @@
       const hasHC = (pb.hyperCharges || []).length > 0;
       const buffies = pb.buffies || null;
       const hasBuffie = buffies ? (buffies.gadget || buffies.starPower || buffies.hyperCharge) : true;
-      if (!hasGadget) { score -= 22; addReason(t().reasons.noGadget, "warn", 5); }
-      if (!hasSP) { score -= 22; addReason(t().reasons.noSP, "warn", 5); }
-      if (!hasGear) { score -= 3; addReason(t().reasons.noGear, "warn", 1); }
+      if (!hasGadget) { accountMult *= 0.76; addReason(t().reasons.noGadget, "warn", 5); }
+      if (!hasSP) { accountMult *= 0.76; addReason(t().reasons.noSP, "warn", 5); }
+      if (!hasGear) { accountMult *= 0.96; addReason(t().reasons.noGear, "warn", 1); }
       if (b.hasHypercharge && !hasHC) {
-        score -= state.config.settings.penalizeHypercharge ? 20 : 3;
+        accountMult *= state.config.settings.penalizeHypercharge ? 0.78 : 0.96;
         addReason(t().reasons.noHC, "warn", 4);
       }
       if (buffies && !hasBuffie && state.config.settings.penalizeBuffies) {
-        score -= 10;
+        accountMult *= 0.89;
         addReason(t().reasons.noBuffies, "warn", 3);
       }
-      if (!state.config.settings.strictPower11 && pb.power < 11) score -= (11 - pb.power) * 4;
+      if (!state.config.settings.strictPower11 && pb.power < 11) {
+        accountMult *= Math.max(0.65, 1.0 - (11 - pb.power) * 0.045);
+      }
     }
+
+    // Итоговое мультипликативное ядро: карта задаёт потолок, контрпик не ломает неиграбельную карту
+    const rawScore = mapV * bucketGate * metaMult * matchupMult * compMult * safetyMult * accountMult;
+    const finalScore = clamp(Math.round(18 + rawScore * 78), 15, 99);
 
     reasons.sort((a, c) => c.priority - a.priority);
 
     return {
       brawler: b,
-      score: Math.max(15, Math.min(99, Math.round(score))),
+      score: finalScore,
+      rawScore,
+      bucket,
+      mapViability: mapV,
       reasons: reasons.slice(0, 3),
       counteredIcons: counteredIcons.slice(0, 3),
       counteredByIds,
@@ -1029,7 +1360,7 @@
     };
   }
 
-  // === УМНАЯ СИСТЕМА БАНОВ (не зависит от непрокачанности твоего аккаунта) ===
+  // === УМНАЯ СИСТЕМА БАНОВ (использует единый MapViability и исправленный тир) ===
   function buildBanContext(pool) {
     const map = state.selectedMap;
     const order = getOrderTeams();
@@ -1048,16 +1379,17 @@
       bannedClassCounts[c] = (bannedClassCounts[c] || 0) + 1;
     }
 
-    // Определяем топ-4 готовых бойцов пользователя на ЭТОЙ карте, чтобы банить их контрпики
+    // Топ-4 готовых бойцов пользователя на ЭТОЙ карте, чтобы банить их контрпики
     let myTopPicks = [];
     if (state.playerBrawlers.size > 0 && map) {
       const myReady = pool.filter(isFullyReadyForMe);
       const rankedPool = myReady.length >= 3 ? myReady : pool.filter(isAvailableForPick);
       const mySlot = order[state.config.settings.mySlotIndex] === "blue" ? state.config.settings.mySlotIndex : order.indexOf("blue");
+      const draftCtx = buildDraftContext(map, mySlot >= 0 ? mySlot : 0, [], [], bannedBrawlers);
       myTopPicks = rankedPool
         .map((b) => {
-          const s = scoreBrawler(b, mySlot >= 0 ? mySlot : 0, true).score + (favs.has(b.id) ? 5 : 0);
-          return { b, s };
+          const r = scoreBrawler(b, mySlot >= 0 ? mySlot : 0, true, false, draftCtx);
+          return { b, s: r.rawScore + (favs.has(b.id) ? 0.05 : 0) };
         })
         .sort((a, c) => c.s - a.s)
         .slice(0, 4)
@@ -1081,7 +1413,6 @@
   function scoreBan(b, banCtx) {
     const L = t();
     const map = banCtx.map;
-    const mt = banCtx.mt;
     const uName = upName(b);
     const cls = b.class || "damage_dealer";
     const tier = getTier(b);
@@ -1092,178 +1423,107 @@
       if (!reasons.some((r) => r.text === text)) reasons.push({ text, kind, priority });
     };
 
-    let score = 50;
-    let mapFit = 0;
-    let strongOnMap = false;
-    let weakOnMap = false;
+    const mv = getMapViability(b, map);
+    const strongOnMap = mv.bucket === "A";
+    const weakOnMap = mv.bucket === "C";
 
-    // 1. Сила и популярность бойца КОНКРЕТНО НА ЭТОЙ КАРТЕ (главный фактор бана)
-    if (map) {
-      const ranked = map.ranked || null;
-      const isAmazing = !!(ranked && Array.isArray(ranked.amazing) && ranked.amazing.includes(b.id));
-      const isGood = !!(ranked && Array.isArray(ranked.good) && ranked.good.includes(b.id));
-      const hasRanked = !!(ranked && ((ranked.amazing || []).length || (ranked.good || []).length));
-      const isTop = Array.isArray(map.topPicks) && map.topPicks.includes(b.id);
-      const mapZ = mapStatsZ(map, b);
-      const modeSt = modeMetaStats(map, b);
-      const dataDriven = !!(mapZ || hasRanked || banCtx.hasMapStats);
+    // 1. Базовая угроза на этой карте (из очищенного MapViability)
+    let raw = mv.v;
+    if (weakOnMap) raw *= 0.62;
 
-      if (mapZ) {
-        const conf = clamp(mapZ.count / 180, 0.55, 1);
-        if (mapZ.z >= 0) {
-          score += clamp(mapZ.z * 10.5, 0, 23) * conf;
-        } else {
-          // Жёсткий штраф за слабость на этой карте: такие бойцы не должны попадать в баны
-          score += clamp(mapZ.z * 15.0, -28, 0) * conf;
-        }
-        score += clamp((mapZ.wr - 0.50) * 105, -8, 10) * conf;
-
-        const popRatio = mapZ.count / mapZ.maxCount;
-        if (mapZ.z > 0.15 || isAmazing || isGood || isTop) {
-          score += clamp(Math.sqrt(popRatio) * 8.5, 0, 8.5);
-          if (popRatio >= 0.42 && mapZ.count >= 120) {
-            addReason(L.banHighPick, "good", 4);
-          }
-        }
-
-        if (mapZ.z >= 1.6 && conf >= 0.7) addReason(L.banMapDominant, "good", 5);
-        else if (mapZ.z >= 1.05) addReason(L.reasons.mapTop, "good", 4);
-        else if (mapZ.z <= -0.5 && !isTop && !isAmazing) addReason(L.reasons.mapWeak, "warn", 3);
-      } else if (banCtx.hasMapStats && !isAmazing && !isGood && !isTop) {
-        // По карте есть полная статистика, но этого бойца на ней почти не пикают
-        score -= 12;
+    if (map && !weakOnMap) {
+      if (mv.ms) {
+        const popRatio = mv.ms.count / Math.max(1, mv.ms.maxCount);
+        raw *= 1.0 + clamp(Math.sqrt(popRatio) * 0.12, 0, 0.12);
+        if (popRatio >= 0.40 && mv.ms.count >= 120) addReason(L.banHighPick, "good", 4);
+      }
+      if (mv.isAmazing && (!mv.hasMs || mv.ms)) {
+        addReason(L.reasons.rankedAmazing, "good", 5);
+      } else if (mv.rank !== null && mv.rank <= 4) {
+        addReason(L.banMapDominant, "good", 5);
+      } else if ((mv.rank !== null && mv.rank <= 10) || mv.isTop) {
+        addReason(L.reasons.mapTop, "good", 4);
+      } else if (mv.isGood && (!mv.hasMs || mv.ms)) {
+        addReason(L.reasons.rankedGood, "good", 3);
       }
 
-      if (isAmazing) {
-        score += mapZ ? 10 : 20;
-        addReason(L.reasons.rankedAmazing, "good", 6);
-      } else if (isGood) {
-        score += mapZ ? 4.5 : 11;
-        addReason(L.reasons.rankedGood, "good", 4);
-      } else if (hasRanked && !isTop && (!mapZ || mapZ.z < 0.8)) {
-        score -= 9;
+      // Опасные узкоспециализированные ластпики карты (Chuck на Ограблении, метатели и т.п.)
+      if (strongOnMap && (RISKY_FIRST_PICKS.has(uName) || isThrower(b) || isDiveAssassin(b) || uName === "CHUCK")) {
+        raw *= 1.05;
+        addReason(L.banLastPickThreat, "good", 4);
       }
-
-      if (isTop) {
-        score += mapZ ? 4 : (hasRanked ? 6 : 15);
-        if (!isAmazing && !isGood) addReason(L.reasons.mapTop, "good", 4);
-      }
-
-      if (modeSt) {
-        const k = mapZ ? 0.9 : 2.1;
-        score += clamp((modeSt[0] - MODE_SCORE_MEAN) * k, mapZ ? -3 : -6, mapZ ? 4 : 8);
-        if (!dataDriven && modeSt[0] >= 7.0) addReason(L.reasons.modeFit, "good", 3);
-      }
-
-      if (!dataDriven) {
-        const tags = new Set(b.tags || []);
-        for (const pt of map.preferredTags || []) if (tags.has(pt)) mapFit += 6;
-        for (const nt of map.penalizedTags || []) if (tags.has(nt)) mapFit -= 11;
-        score += clamp(mapFit, -20, 20);
-        if (mapFit >= 10 && !isTop) addReason(L.reasons.goodMap, "good", 3);
-        else if (mapFit <= -8) addReason(L.reasons.badMap, "warn", 3);
-      }
-
-      // Режимные угрозы (сильнее на картах без статистики плейбука, мягкая поправка при её наличии)
-      const heur = dataDriven ? 0.35 : 1;
-      const addH = (v) => { score += v * heur; };
-      if (mt.mode === "Heist") {
-        if (HEIST_DPS.has(uName)) { addH(13); if (!dataDriven) addReason(L.reasons.modeFit, "good", 4); }
-        if (LOW_HEIST_DPS.has(uName)) addH(-14);
-      } else if (mt.mode === "Hot Zone") {
-        if (ZONE_CONTROLLERS.has(uName) || cls === "controller") { addH(8); if (!dataDriven && !isTop) addReason(L.reasons.modeFit, "good", 3); }
-        if (isSingleShot(b) && cls === "marksman") addH(-8);
-      } else if (mt.mode === "Bounty") {
-        if (cls === "marksman") addH(6);
-        if (PURE_MELEE_TANKS.has(uName)) addH(-11);
-      } else if (mt.mode === "Knockout") {
-        if (cls === "marksman" || hasSelfPeel(b)) addH(4);
-        if (PURE_MELEE_TANKS.has(uName) && !mt.isBushy) addH(-10);
-      } else if (mt.mode === "Brawl Ball") {
-        if (isHardAntiAggro(b) || isAntiTank(b) || isEarlyWallbreak(b)) addH(6);
-        if (cls === "marksman" && !isEarlyWallbreak(b) && !mt.isOpen) addH(-7);
-      } else if (mt.mode === "Gem Grab") {
-        if (cls === "controller") addH(5);
-      }
-
-      strongOnMap = isAmazing || isGood || isTop || (mapZ ? mapZ.z >= 0.45 : (!dataDriven && mapFit >= 6));
-      weakOnMap = (mapZ && mapZ.z <= -0.35 && !isAmazing && !isTop) || (banCtx.hasMapStats && !mapZ && !isAmazing && !isGood && !isTop) || (!dataDriven && mapFit <= -6);
-
-      // Опасные узкоспециализированные ластпики карты (Chuck на Ограблении, метатели за стенами и т.п.)
-      if (strongOnMap && (isAmazing || isTop || (mapZ && mapZ.z >= 1.1))) {
-        if (RISKY_FIRST_PICKS.has(uName) || cls === "artillery" || isDiveAssassin(b) || uName === "CHUCK") {
-          score += 4;
-          addReason(L.banLastPickThreat, "good", 4);
-        }
-      }
+    } else if (weakOnMap) {
+      addReason(L.reasons.mapWeak, "warn", 3);
     }
 
-    // 2. Общая сила в мете (умеренный вес — не перебивает карту)
-    if (plp) {
-      score += clamp((plp.score - PLP_SCORE_MEAN) * 1.4 + (plp.wr - 0.498) * 16, -8, 7);
-    } else {
-      score += (TIER_BONUS[tier] ?? 0) * 0.65;
-    }
+    // 2. Общая сила в мете (Тир первичен + мягкий PLP)
+    const plpAdj = plp ? clamp((plp.score - PLP_SCORE_MEAN) * 0.005, -0.02, 0.02) : 0;
+    raw *= 1.0 + (TIER_VAL[tier] ?? 0) * 0.65 + plpAdj;
     if (tier === "S" && !weakOnMap) addReason("S-Tier", "good", 3);
 
-    // 3. Контекст драфта: кто 1-й пик, уже сделанные баны и защита ТВОЕГО пула на карте
+    // 3. Контекст драфта: кто 1-й пик, уже сделанные баны и защита твоего пула
     if (!banCtx.wePickFirst && strongOnMap && (SAFE_FIRST_PICKS.has(uName) || hasTag(b, "safe_first"))) {
-      score += 4.5;
+      raw *= 1.06;
       addReason(L.banEnemyFirst, "good", 5);
     }
 
     if (!weakOnMap) {
-      if (banCtx.bannedAntiTanks >= 2 && cls === "tank") {
-        score += 6;
+      if (banCtx.bannedAntiTanks >= 2 && isTank(b)) {
+        raw *= 1.08;
         addReason(L.banTanksOpen, "good", 5);
       }
       if (banCtx.bannedAntiAggro >= 2 && isDiveAssassin(b)) {
-        score += 5;
+        raw *= 1.07;
         addReason(L.banDiveOpen, "good", 4);
       }
     }
 
-    if ((banCtx.bannedClassCounts[cls] || 0) >= 2 && !(map?.ranked?.amazing || []).includes(b.id)) {
-      score -= 3.5;
+    if ((banCtx.bannedClassCounts[cls] || 0) >= 2 && !(mv.isAmazing && (!mv.hasMs || mv.ms))) {
+      raw *= 0.94;
     }
 
     const protectsIcons = [];
     if (!weakOnMap && banCtx.myTopPicks.length) {
-      const threatened = banCtx.myTopPicks.filter((myB) => myB.id !== b.id && evaluateMatchup(myB, b, map) <= -7);
+      const threatened = banCtx.myTopPicks.filter((myB) => myB.id !== b.id && evaluateMatchup(myB, b, map) <= -6.5);
       for (const tb of threatened.slice(0, 3)) protectsIcons.push(tb.id);
       if (threatened.length >= 2) {
-        score += 8;
+        raw *= 1.11;
         addReason(L.banCountersYours, "good", 6);
       } else if (threatened.length === 1) {
-        score += 3.5;
+        raw *= 1.05;
         if (strongOnMap) addReason(`${L.reasons.counters} ${bName(threatened[0])}`, "good", 4);
       }
     }
 
-    // 4. Умный учёт твоего профиля (без штрафа за непрокачанных у ТЕБЯ бойцов!)
+    // 4. Умный учёт твоего профиля (не банить своего 1-го пика)
     const ownedReady = isFullyReadyForMe(b);
     const isFav = banCtx.favs.has(b.id);
     if (banCtx.wePickFirst) {
       if (ownedReady) {
         if (banCtx.iAmFirstPick) {
-          score -= isFav ? 24 : 18;
+          raw *= isFav ? 0.68 : 0.76;
           addReason(L.banKeepFirst, "warn", 7);
         } else {
-          score -= isFav ? 10 : 5;
+          raw *= isFav ? 0.87 : 0.94;
           addReason(L.banOwned, "warn", 2);
         }
       } else {
-        score += 1.5;
+        raw *= 1.02;
       }
     } else if (!ownedReady) {
-      score += 1.5;
+      raw *= 1.02;
     }
 
+    // rawScore банов доходит до ~1.3; множитель 62 даёт 99% только абсолютному топу
+    // и не склеивает верхнюю пятёрку рекомендаций на одном значении.
+    const finalScore = clamp(Math.round(18 + raw * 62), 15, 99);
     reasons.sort((a, c) => c.priority - a.priority);
 
     return {
       brawler: b,
-      score: Math.max(15, Math.min(99, Math.round(score))),
+      score: finalScore,
+      rawScore: raw,
+      bucket: mv.bucket,
       reasons: reasons.slice(0, 3),
       counteredIcons: [],
       counteredByIds: [],
@@ -1349,24 +1609,49 @@
 
   function pickGears(lo, ctx) {
     const shared = state.meta.loadouts || {};
-    let codes = null;
-    const own = (lo.gearRules || []).find((r) => loadoutRuleMatches(r.when, ctx));
-    let why = "";
-    if (own) { codes = own.codes; why = own.why || ""; }
-    else {
-      const sh = (shared.gearRules || []).find((r) => loadoutRuleMatches(r.when, ctx));
-      codes = sh ? sh.codes : shared.fallbackGearCodes;
-      why = (sh && sh.why) || "";
-    }
     const pool = new Map((lo.gears || []).map((g) => [g.id, g.name]));
+    const resolveCode = (c) => (c === "MYTHIC" ? (lo.mythicGear || "") : (pool.get(GEAR_CODE_TO_ID[c]) || ""));
+
     const out = [];
-    for (const c of codes || []) {
-      const name = c === "MYTHIC" ? lo.mythicGear : pool.get(GEAR_CODE_TO_ID[c]);
-      if (name && !out.includes(name)) out.push(name);
-      if (out.length >= 2) break;
+    let why = "";
+
+    const tryRule = (rule) => {
+      if (!rule || !loadoutRuleMatches(rule.when, ctx)) return false;
+      let added = 0;
+      for (const c of rule.codes || []) {
+        const name = resolveCode(c);
+        if (name && !out.includes(name)) {
+          out.push(name);
+          added++;
+          if (out.length >= 2) break;
+        }
+      }
+      if (added > 0 && !why) why = rule.why || "";
+      return out.length >= 2;
+    };
+
+    for (const r of lo.gearRules || []) {
+      if (tryRule(r)) break;
     }
-    if (!out.length) for (const g of (lo.gears || []).slice(0, 2)) out.push(g.name);
-    return { list: out, why };
+    if (out.length < 2) {
+      for (const r of shared.gearRules || []) {
+        if (tryRule(r)) break;
+      }
+    }
+    if (out.length < 2) {
+      for (const c of shared.fallbackGearCodes || []) {
+        const name = resolveCode(c);
+        if (name && !out.includes(name)) out.push(name);
+        if (out.length >= 2) break;
+      }
+    }
+    if (out.length < 2) {
+      for (const g of lo.gears || []) {
+        if (g.name && !out.includes(g.name)) out.push(g.name);
+        if (out.length >= 2) break;
+      }
+    }
+    return { list: out.slice(0, 2), why };
   }
 
   function getLoadoutAdvice(b, enemyBrawlers, allyBrawlers) {
@@ -1601,6 +1886,21 @@
     const clsLabel = L.classes[b.class || "damage_dealer"] || "";
     const scoreCls = item.score >= 78 ? "score-high" : item.score >= 60 ? "score-mid" : "score-low";
 
+    if (window.BS_GUIDE && typeof window.BS_GUIDE.render === "function") {
+      window.BS_GUIDE.render({
+        guideEl, ctx, map, item, pb, L, isRu, CDN,
+        onShowBoard: () => { state.forceShowBoard = true; renderAll(); },
+        helpers: {
+          SHIELD_SUPPORTS, bName, mName, mMode, upName, norm, getTier, getLaneInfo,
+          getMapTraits, explainMatchup, evaluateMatchup, getMapRoles, getAssignedLaneEnemy,
+          hasRole, hasTag, isAntiTank, isDiveAssassin, isDiveVulnerable,
+          isEarlyWallbreak, isHardAntiAggro, isHeistDps, isSingleShot,
+          isSpawner, isSplash, isTank, isThrower,
+        },
+      });
+      return;
+    }
+
     // --- HERO HEADER ---
     const hero = document.createElement("div");
     hero.className = "guide-hero";
@@ -1608,7 +1908,6 @@
     const heroMetaParts = [
       clsLabel,
       `${getTier(b)}-Tier`,
-      plpInfo ? `Prodigy ${plpInfo.score.toFixed(1)}` : "",
       map ? `${mName(map)} (${mMode(map)})` : "",
       pb ? `P${pb.power}` : "",
     ].filter(Boolean);
@@ -1850,22 +2149,69 @@
   function applyTeamMapBg() {
     const panel = document.querySelector(".teams-panel");
     if (!panel) return;
+    const thumb = document.getElementById("mapPreviewThumb");
     const map = state.selectedMap;
     const urls = map ? getMapThumbUrls(map) : [];
-    if (!urls.length) { panel.style.removeProperty("--team-map-bg"); panel.classList.remove("has-map-bg"); teamMapBgUrl = ""; return; }
+    if (!urls.length) {
+      panel.style.removeProperty("--team-map-bg"); panel.classList.remove("has-map-bg"); teamMapBgUrl = "";
+      if (thumb) { thumb.classList.add("hidden"); thumb.removeAttribute("src"); }
+      return;
+    }
     const setBg = (u) => {
       if (state.selectedMap !== map) return;
       teamMapBgUrl = u;
       panel.style.setProperty("--team-map-bg", `url("${u}")`);
       panel.classList.add("has-map-bg");
+      if (thumb) { thumb.src = u; thumb.alt = mName(map); thumb.classList.remove("hidden"); }
     };
     if (teamMapBgUrl && urls.includes(teamMapBgUrl)) { setBg(teamMapBgUrl); return; }
     let i = 0;
     const probe = new Image();
     probe.referrerPolicy = "no-referrer";
     probe.onload = () => setBg(probe.src);
-    probe.onerror = () => { i += 1; if (i < urls.length) probe.src = urls[i]; else { panel.style.removeProperty("--team-map-bg"); panel.classList.remove("has-map-bg"); } };
+    probe.onerror = () => {
+      i += 1;
+      if (i < urls.length) probe.src = urls[i];
+      else {
+        panel.style.removeProperty("--team-map-bg"); panel.classList.remove("has-map-bg");
+        if (thumb) { thumb.classList.add("hidden"); thumb.removeAttribute("src"); }
+      }
+    };
     probe.src = urls[i];
+  }
+
+  let mapNoticeTimer = null, mapNoticeHideTimer = null;
+  function showDetectedMap(map) {
+    const el = document.getElementById("mapNotice");
+    const img = document.getElementById("mapNoticeImg");
+    const caption = document.getElementById("mapNoticeCaption");
+    if (!el || !img || !map) return;
+    const urls = getMapThumbUrls(map);
+    if (!urls.length) return;
+    if (mapNoticeTimer) clearTimeout(mapNoticeTimer);
+    if (mapNoticeHideTimer) clearTimeout(mapNoticeHideTimer);
+    const apply = (u) => {
+      if (state.selectedMap !== map) return;
+      img.src = u;
+      img.alt = mName(map);
+      if (caption) caption.textContent = `${mName(map)} · ${mMode(map)}`;
+      el.classList.remove("hidden", "show", "leaving");
+      void el.offsetWidth;
+      el.classList.add("show");
+      mapNoticeTimer = setTimeout(() => {
+        el.classList.add("leaving");
+        mapNoticeHideTimer = setTimeout(() => {
+          el.classList.remove("show", "leaving");
+          el.classList.add("hidden");
+        }, 280);
+      }, 3000);
+    };
+    let i = 0;
+    const probe = new Image();
+    probe.referrerPolicy = "no-referrer";
+    probe.onload = () => apply(probe.src);
+    probe.onerror = () => { i += 1; if (i < urls.length) probe.src = urls[i]; };
+    probe.src = urls[0];
   }
 
   function renderAll() {
@@ -2021,8 +2367,10 @@
 
     if (state.phase === "bans") {
       badge.textContent = L.banPhase; badge.classList.remove("picks");
-      turn.textContent = L.bansPrompt(state.bans.length);
+      turn.textContent = "";
+      turn.classList.add("hidden");
     } else {
+      turn.classList.remove("hidden");
       badge.textContent = L.pickPhase; badge.classList.add("picks");
       if (state.activeSlot >= 0) {
         const order = getOrderTeams();
@@ -2115,6 +2463,17 @@
     });
   }
 
+  function fitTileNames(rootEl) {
+    rootEl.querySelectorAll(".tile-name").forEach((el) => {
+      el.style.fontSize = "";
+      let size = 22;
+      while (size > 9 && (el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight + 1)) {
+        size -= 1;
+        el.style.fontSize = `${size}px`;
+      }
+    });
+  }
+
   function renderClassBoard() {
     const board = document.getElementById("classBoard"); board.innerHTML = "";
     const q = norm(state.searchText), favs = new Set(state.config.settings.favorites || []), order = getOrderTeams();
@@ -2161,6 +2520,7 @@
       }
       block.append(header, grid); board.appendChild(block);
     }
+    fitTileNames(board);
     applyRecGlow();
   }
 
@@ -2168,9 +2528,11 @@
     const L = t();
     const bottomWin = document.querySelector(".bottom-window");
     const listEl = document.getElementById("recList"), ctxEl = document.getElementById("recContext");
+    const enemyOverlay = document.getElementById("enemyPickOverlay");
     const isBanPhase = state.phase === "bans";
 
     if (bottomWin) bottomWin.classList.toggle("ban-mode", isBanPhase);
+    if (enemyOverlay) enemyOverlay.classList.add("hidden");
     listEl.innerHTML = "";
     state.recRankMap.clear();
 
@@ -2187,35 +2549,10 @@
 
     const order = getOrderTeams();
     const slot = state.activeSlot >= 0 ? state.activeSlot : 0;
+    const isEnemyTurn = !isBanPhase && order[slot] === "red";
 
-    // 2. Ход противника — врагам пики НЕ подсказываем
-    if (!isBanPhase && order[slot] === "red") {
-      ctxEl.textContent = state.selectedMap
-        ? `${mName(state.selectedMap)} • ${L.enemyTurnTitle(slot + 1)}`
-        : L.enemyTurnTitle(slot + 1);
-      const nextBlueSlot = order.findIndex((team, i) => team === "blue" && state.picks[i] === null);
-      const banner = document.createElement("div");
-      banner.className = "rec-empty-banner enemy-turn";
-      banner.innerHTML = `
-        <div>
-          <div class="rec-empty-title">⏳ ${L.enemyTurnTitle(slot + 1)}</div>
-          <div class="rec-empty-sub">${L.enemyTurnSub}</div>
-        </div>
-        ${nextBlueSlot >= 0 ? `<button id="previewNextAllyBtn" class="btn-chip accent">${L.previewAllyBtn(nextBlueSlot + 1)}</button>` : ""}
-      `;
-      listEl.appendChild(banner);
-      const prevBtn = banner.querySelector("#previewNextAllyBtn");
-      if (prevBtn) {
-        prevBtn.onclick = () => {
-          state.activeSlot = nextBlueSlot;
-          renderAll();
-        };
-      }
-      applyRecGlow();
-      return;
-    }
-
-    // 3. Фаза банов (красные) или ход союзников (синие/зелёные)
+    // 2. Фаза банов (красные) или ход синих/зелёных; для пика врага
+    // предложения считаются с точки зрения красных и показываются под затемнением.
     const isMySlot = !isBanPhase && slot === state.config.settings.mySlotIndex;
     const taken = new Set([...state.bans, ...state.picks.filter(Boolean)]);
     let pool = state.meta.brawlers.filter((b) => !taken.has(b.id));
@@ -2227,21 +2564,47 @@
 
     if (state.selectedMap) {
       if (isBanPhase) {
-        ctxEl.textContent = `${mName(state.selectedMap)} • ${L.banRecsTitle} (${state.bans.length}/6)`;
+        ctxEl.textContent = `${mName(state.selectedMap)} • ${L.banRecsTitle}`;
+      } else if (isEnemyTurn) {
+        ctxEl.textContent = `${mName(state.selectedMap)} • ${L.pickPrompt(slot + 1, L.red)}`;
       } else {
         const who = isMySlot ? L.mySlotTag : L.allySlotTag;
-        ctxEl.textContent = `${mName(state.selectedMap)} • Pick #${slot + 1} (${L.blue} · ${who})`;
+        ctxEl.textContent = `${mName(state.selectedMap)} • ${L.pickPrompt(slot + 1, L.blue)} (${who})`;
       }
     } else {
-      ctxEl.textContent = "";
+      ctxEl.textContent = isEnemyTurn ? L.pickPrompt(slot + 1, L.red) : "";
+    }
+
+    let draftCtx = null;
+    if (!isBanPhase && state.selectedMap) {
+      const curTeam = order[slot] || "blue";
+      const curAllies = [];
+      const curEnemies = [];
+      state.picks.forEach((pid, i) => {
+        if (!pid) return;
+        const br = state.brawlerMap.get(pid);
+        if (!br) return;
+        if (order[i] === curTeam) curAllies.push(br);
+        else curEnemies.push(br);
+      });
+      const curBans = state.bans.map((id) => state.brawlerMap.get(id)).filter(Boolean);
+      draftCtx = buildDraftContext(state.selectedMap, slot, curAllies, curEnemies, curBans);
     }
 
     const banCtx = isBanPhase ? buildBanContext(pool) : null;
     const scorer = isBanPhase
       ? (b) => scoreBan(b, banCtx)
-      : (b) => scoreBrawler(b, slot, isMySlot);
+      : (b) => scoreBrawler(b, slot, isMySlot, false, draftCtx);
 
-    const topItems = pool.map(scorer).sort((a, b) => b.score - a.score).slice(0, 5);
+    const topItems = pool
+      .map(scorer)
+      .sort((a, b) => ((b.rawScore ?? b.score) - (a.rawScore ?? a.score)) || (b.score - a.score))
+      .slice(0, 5);
+    if (isEnemyTurn && enemyOverlay) {
+      const enemyLabel = document.getElementById("enemyPickLabel");
+      if (enemyLabel) enemyLabel.textContent = t().enemyPickLabel || "⚔ ПИК ВРАГА";
+      enemyOverlay.classList.remove("hidden");
+    }
     topItems.forEach((item, idx) => {
       const b = item.brawler;
       state.recRankMap.set(b.id, idx);
@@ -2251,8 +2614,7 @@
       card.onclick = () => onTileClick(b.id);
       const scoreCls = item.score >= 78 ? "score-high" : item.score >= 60 ? "score-mid" : "score-low";
       const clsLabel = L.classes[b.class || "damage_dealer"] || "";
-      const plpInfo = statPlp(b);
-      const recMeta = `${clsLabel} · ${getTier(b)}-Tier${plpInfo ? ` · Prodigy ${plpInfo.score.toFixed(1)}` : ""}`;
+      const recMeta = `${clsLabel} · ${getTier(b)}-Tier`;
       const top = document.createElement("div"); top.className = "rec-top";
       top.innerHTML = `<img class="rec-portrait" src="${CDN(b.id)}" alt="${bName(b)}" /><div class="rec-meta"><div class="rec-name">${bName(b)}</div><div class="rec-class">${recMeta}</div><div class="rec-score ${scoreCls}">${item.score}%</div></div>`;
 
@@ -2456,6 +2818,7 @@
       block.append(head, grid);
       wrap.appendChild(block);
     }
+    fitTileNames(wrap);
     if (vp) vp.scrollLeft = scrollLeft;
   }
 
@@ -2612,7 +2975,12 @@
       };
     });
 
-    document.getElementById("cfgCompactScale").oninput = (e) => { document.getElementById("scaleVal").textContent = `${Math.round(e.target.value * 100)}%`; document.documentElement.style.setProperty("--scale", e.target.value); };
+    document.getElementById("cfgCompactScale").oninput = (e) => {
+      document.getElementById("scaleVal").textContent = `${Math.round(e.target.value * 100)}%`;
+      document.documentElement.style.setProperty("--scale", e.target.value);
+      fitTileNames(document.getElementById("classBoard"));
+      fitTileNames(document.getElementById("favPickerViewport"));
+    };
     document.getElementById("mapPoolSearch").oninput = (e) => renderMapPoolChecklist(e.target.value);
     document.getElementById("selectAllMapsBtn").onclick = () => { state.config.settings.seasonalMaps = state.meta.maps.map((m) => m.id); renderMapPoolChecklist(document.getElementById("mapPoolSearch").value); };
     document.getElementById("clearAllMapsBtn").onclick = () => { state.config.settings.seasonalMaps = []; renderMapPoolChecklist(document.getElementById("mapPoolSearch").value); };
@@ -2669,6 +3037,7 @@
     undo,
     resetDraft,
     selectMap,
+    showDetectedMap,
     persistConfigQuiet,
   };
 

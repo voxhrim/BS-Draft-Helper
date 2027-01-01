@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>BS Draft Helper</title>
-  <link rel="stylesheet" href="style.css?v=12" />
+  <link rel="stylesheet" href="style.css?v=13" />
 </head>
 <body>
   <div class="app">
@@ -13,18 +13,21 @@
       <header class="top-bar">
         <div class="turn-status">
           <div id="phaseBadge" class="phase-badge">BAN PHASE</div>
-          <div id="turnText" class="turn-text">Select 6 bans (0/6)</div>
+          <div id="turnText" class="turn-text"></div>
         </div>
 
         <div class="center-search-wrap">
           <div class="map-banner">
-            <div id="mapModeLabel" class="map-mode">MODE</div>
-            <input id="mapSearchInput" type="text" autocomplete="off" placeholder="Search map..." />
+            <img id="mapPreviewThumb" class="map-preview-thumb hidden" alt="" />
+            <div class="map-banner-text">
+              <div id="mapModeLabel" class="map-mode">MODE</div>
+              <input id="mapSearchInput" type="text" autocomplete="off" placeholder="Поиск карты..." />
+            </div>
             <div id="mapSuggestions" class="suggestions hidden"></div>
           </div>
           <div class="brawler-search-box">
             <span class="search-label">BRAWLER</span>
-            <input id="brawlerSearchInput" class="search-input center-brawler-input" type="text" autocomplete="off" placeholder="RU / EN..." />
+            <input id="brawlerSearchInput" class="search-input center-brawler-input" type="text" autocomplete="off" placeholder="найти 🔍" />
           </div>
         </div>
 
@@ -64,6 +67,11 @@
           <div id="pickCompareView" class="pick-compare hidden"></div>
           <div class="class-board" id="classBoard"></div>
         </main>
+
+        <div id="mapNotice" class="map-notice hidden" aria-live="polite">
+          <img id="mapNoticeImg" alt="" />
+          <div id="mapNoticeCaption" class="map-notice-caption"></div>
+        </div>
       </div>
     </section>
 
@@ -82,7 +90,12 @@
           </label>
         </div>
       </div>
-      <div class="rec-list" id="recList"></div>
+      <div class="rec-list-wrap">
+        <div class="rec-list" id="recList"></div>
+        <div id="enemyPickOverlay" class="enemy-pick-overlay hidden" aria-hidden="true">
+          <div id="enemyPickLabel" class="enemy-pick-label"></div>
+        </div>
+      </div>
     </section>
   </div>
 
@@ -235,8 +248,9 @@
     </div>
   </div>
 
-  <script src="app.js?v=17"></script>
+  <script src="guide.js?v=1"></script>
+  <script src="app.js?v=21"></script>
   <script src="voice.js?v=3"></script>
-  <script src="vision.js?v=1"></script>
+  <script src="vision.js?v=2"></script>
 </body>
 </html>

@@ -8,6 +8,7 @@ ONNX-модель и встроенный пакет scrcpy/ADB, обновля�
 """
 
 import importlib.util
+import ipaddress
 import json
 import os
 import queue
@@ -17,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.request
 import webbrowser
 import zipfile
@@ -27,6 +29,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))  # program/
 BASE_DIR = os.path.dirname(SCRIPT_DIR)                   # корень проекта
 REQUIREMENTS_PATH = os.path.join(SCRIPT_DIR, "requirements.txt")
 CONFIG_PATH = os.path.join(BASE_DIR, "data", "config.json")
+VISION_CONFIG_PATH = os.path.join(BASE_DIR, "data", "vision_config.json")
 TOKEN_HELP_IMG = os.path.join(BASE_DIR, "web", "token-help.png")
 DEVELOPER_URL = "https://developer.brawlstars.com/"
 
@@ -43,8 +46,8 @@ VOICE_MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.
 VOICE_MODEL_ENV = "BS_VOSK_MODEL"
 DEFAULT_VOICE_MODEL_DIR = r"C:\vosk\model-ru"
 
-VISION_MODEL_URL = "https://huggingface.co/onnxmodelzoo/mobilenetv2-12/resolve/main/mobilenetv2-12.onnx"
-VISION_MODEL_PATH = os.path.join(BASE_DIR, "data", "models", "mobilenetv2-12.onnx")
+VISION_MODELS_DIR = os.path.join(BASE_DIR, "data", "models")
+VISION_MODEL_FILES = ("bs_pick_cls.onnx", "bs_ban_cls.onnx")
 
 SCRCPY_DIR = os.path.join(BASE_DIR, "data", "scrcpy")
 SCRCPY_LATEST_API = "https://api.github.com/repos/Genymobile/scrcpy/releases/latest"
@@ -125,8 +128,12 @@ def model_ready(path):
     return os.path.isdir(os.path.join(path, "am")) and os.path.isdir(os.path.join(path, "conf"))
 
 
-def vision_model_ready(path=VISION_MODEL_PATH):
-    return os.path.isfile(path) and os.path.getsize(path) > 1_000_000
+def vision_model_ready(models_dir=VISION_MODELS_DIR):
+    return all(
+        os.path.isfile(os.path.join(models_dir, name))
+        and os.path.getsize(os.path.join(models_dir, name)) > 1_000_000
+        for name in VISION_MODEL_FILES
+    )
 
 
 def adb_ready(scrcpy_dir=SCRCPY_DIR):
@@ -235,28 +242,14 @@ def download_voice_model(on_line, target_dir=None):
         shutil.rmtree(tmp_root, ignore_errors=True)
 
 
-def download_vision_model(on_line, target_path=VISION_MODEL_PATH):
-    """Скачивает лёгкую ONNX-модель MobileNetV2 (~14 МБ) для распознавания бравлеров."""
-    if vision_model_ready(target_path):
-        return target_path, f"ONNX-модель зрения уже на месте: {target_path}"
-
-    parent = os.path.dirname(os.path.abspath(target_path))
-    tmp_path = target_path + ".part"
-    try:
-        os.makedirs(parent, exist_ok=True)
-        on_line(f"Скачиваю ONNX-модель зрения: {VISION_MODEL_URL}")
-        _download_with_progress(VISION_MODEL_URL, tmp_path, on_line, "ONNX")
-        os.replace(tmp_path, target_path)
-        if not vision_model_ready(target_path):
-            return None, "Файл ONNX-модели скачан не полностью."
-        return target_path, f"ONNX-модель зрения установлена: {target_path}"
-    except OSError as e:
-        if os.path.exists(tmp_path):
-            try:
-                os.remove(tmp_path)
-            except OSError:
-                pass
-        return None, f"Не удалось скачать ONNX-модель зрения: {e}"
+def download_vision_model(on_line, models_dir=VISION_MODELS_DIR):
+    """Проверяет встроенные ONNX-классификаторы (они уже идут в сборке, скачивать нечего)."""
+    if vision_model_ready(models_dir):
+        return models_dir, f"ONNX-модели зрения уже на месте: {models_dir}"
+    return None, (
+        "Не найдены встроенные ONNX-модели bs_pick_cls.onnx / bs_ban_cls.onnx. "
+        "Распакуйте portable-архив заново или обновите программу."
+    )
 
 
 def _resolve_scrcpy_zip_url():
@@ -321,6 +314,233 @@ def download_scrcpy_bundle(on_line, target_dir=SCRCPY_DIR):
         shutil.rmtree(tmp_root, ignore_errors=True)
 
 
+# ---------- подключение телефона: USB / Wi-Fi ADB ----------
+def normalize_adb_mode(value):
+    mode = str(value or "").strip().lower()
+    return "wifi" if mode in ("wifi", "wi-fi", "wireless", "tcp") else "usb"
+
+
+def find_adb():
+    local = os.path.join(SCRCPY_DIR, "adb.exe" if os.name == "nt" else "adb")
+    if os.path.isfile(local):
+        return local
+    return shutil.which("adb")
+
+
+def _run_adb(args, adb_path=None, timeout=20):
+    adb = adb_path or find_adb()
+    if not adb:
+        return 127, "", "adb не найден"
+    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    try:
+        res = subprocess.run(
+            [adb, *args], cwd=BASE_DIR, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
+            timeout=timeout, creationflags=flags,
+        )
+        return res.returncode, res.stdout.strip(), ""
+    except (OSError, subprocess.SubprocessError) as e:
+        return 1, "", str(e)
+
+
+def list_adb_devices(adb_path=None):
+    code, out, err = _run_adb(["devices"], adb_path)
+    if code != 0:
+        return [], err or out or "adb devices завершился с ошибкой"
+    devices = []
+    for line in out.splitlines()[1:]:
+        parts = line.split()
+        if len(parts) >= 2:
+            devices.append((parts[0], parts[1]))
+    return devices, ""
+
+
+def parse_wifi_address(raw, default_port=5555):
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    if ":" not in text:
+        text = f"{text}:{default_port}"
+    host, _, port_text = text.rpartition(":")
+    try:
+        ipaddress.ip_address(host)
+        port = int(port_text)
+    except (ValueError, TypeError):
+        return None
+    if not 1 <= port <= 65535:
+        return None
+    return f"{host}:{port}"
+
+
+def _is_lan_ipv4(ip):
+    if ip.version != 4 or ip.is_loopback or ip.is_unspecified or ip.is_link_local:
+        return False
+    return bool(ip.is_private or ip in ipaddress.ip_network("100.64.0.0/10"))
+
+
+def _extract_device_ip(output, lan_only=False):
+    def acceptable(ip):
+        if ip.version != 4 or ip.is_loopback or ip.is_unspecified:
+            return False
+        return not lan_only or _is_lan_ipv4(ip)
+
+    lines = output.splitlines()
+    for line in lines:
+        parts = line.split()
+        for i, part in enumerate(parts[:-1]):
+            if part in ("src", "inet"):
+                candidate = parts[i + 1].split("/")[0]
+                try:
+                    ip = ipaddress.ip_address(candidate)
+                except ValueError:
+                    continue
+                if acceptable(ip):
+                    return str(ip)
+    for match in re.findall(r"(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?:/\d+)?", output):
+        try:
+            ip = ipaddress.ip_address(match)
+        except ValueError:
+            continue
+        if acceptable(ip):
+            return str(ip)
+    return ""
+
+
+def detect_adb_device_ip(serial, adb_path=None):
+    # Сначала берём адрес именно Wi-Fi-интерфейса: при VPN маршрут по умолчанию
+    # может вести через tun0 и дать внешний/VPN-адрес вместо адреса телефона в LAN.
+    commands = (
+        (["-s", serial, "shell", "ip", "-f", "inet", "addr", "show", "wlan0"], False),
+        (["-s", serial, "shell", "getprop", "dhcp.wlan0.ipaddress"], False),
+        (["-s", serial, "shell", "ip", "route"], True),
+    )
+    for args, lan_only in commands:
+        code, out, _ = _run_adb(args, adb_path, timeout=8)
+        if code == 0:
+            ip = _extract_device_ip(out, lan_only=lan_only)
+            if ip:
+                return ip
+    return ""
+
+
+def connect_wifi_adb(address, adb_path=None, port=5555):
+    addr = parse_wifi_address(address, port)
+    if not addr:
+        return False, "Укажите IP телефона в виде 192.168.1.50:5555."
+    code, out, err = _run_adb(["connect", addr], adb_path, timeout=15)
+    if code != 0:
+        return False, f"ADB не смог подключиться к {addr}: {err or out}"
+    last_status = ""
+    for _ in range(4):
+        devices, dev_err = list_adb_devices(adb_path)
+        if dev_err:
+            return False, dev_err
+        status = next((st for serial, st in devices if serial == addr), "")
+        if status == "device":
+            return True, f"Wi-Fi ADB подключён: {addr}"
+        if status == "unauthorized":
+            return False, "Подтвердите подключение по отладке на экране телефона."
+        last_status = status
+        time.sleep(0.7)
+    detail = f" (статус: {last_status})" if last_status else ""
+    return False, f"Не удалось подключиться к {addr}{detail}. {out}".strip()
+
+
+def setup_wifi_adb_via_usb(preferred_serial="", adb_path=None, port=5555):
+    """Переводит USB-подключённый телефон в режим ADB по Wi-Fi и подключается к нему."""
+    devices, err = list_adb_devices(adb_path)
+    if err:
+        return False, err, ""
+    usb = [(serial, status) for serial, status in devices if ":" not in serial]
+    if not usb:
+        return False, "USB-телефон не найден. Подключите его кабелем и включите отладку по USB.", ""
+    unauthorized = [serial for serial, status in usb if status == "unauthorized"]
+    if unauthorized:
+        return False, "Подтвердите разрешение на отладку по USB на экране телефона.", ""
+    online = [serial for serial, status in usb if status == "device"]
+    if not online:
+        return False, "USB-телефон найден, но ADB не готов: " + ", ".join(f"{s}={st}" for s, st in usb), ""
+    serial = preferred_serial if preferred_serial in online else online[0]
+    ip = detect_adb_device_ip(serial, adb_path)
+    if not ip:
+        return False, "Не удалось определить Wi-Fi IP телефона. Отключите VPN на телефоне, проверьте подключение к Wi-Fi и повторите.", ""
+    code, out, err = _run_adb(["-s", serial, "tcpip", str(port)], adb_path, timeout=15)
+    if code != 0:
+        return False, f"Не удалось включить ADB по Wi-Fi: {err or out}", ""
+    time.sleep(1.2)
+    address = f"{ip}:{port}"
+    ok, message = connect_wifi_adb(address, adb_path, port)
+    return ok, message, address
+
+
+def probe_phone_connection(mode, address="", adb_path=None, port=5555):
+    mode = normalize_adb_mode(mode)
+    if mode == "wifi":
+        addr = parse_wifi_address(address, port)
+        if addr:
+            return connect_wifi_adb(addr, adb_path, port)
+        devices, err = list_adb_devices(adb_path)
+        if err:
+            return False, err
+        wifi = [serial for serial, status in devices if ":" in serial and status == "device"]
+        if wifi:
+            return True, "Wi-Fi ADB уже подключён: " + ", ".join(wifi)
+        return False, "Укажите IP:порт телефона или включите Wi-Fi ADB через USB."
+    devices, err = list_adb_devices(adb_path)
+    if err:
+        return False, err
+    usb = [(serial, status) for serial, status in devices if ":" not in serial]
+    online = [serial for serial, status in usb if status == "device"]
+    if online:
+        return True, "USB-телефон подключён: " + ", ".join(online)
+    if any(status == "unauthorized" for _, status in usb):
+        return False, "Подтвердите разрешение на отладку по USB на экране телефона."
+    return False, "USB-телефон не найден. Проверьте кабель и отладку по USB."
+
+
+def load_vision_connection():
+    data = {}
+    if os.path.exists(VISION_CONFIG_PATH):
+        try:
+            with open(VISION_CONFIG_PATH, "r", encoding="utf-8-sig") as f:
+                loaded = json.load(f)
+            if isinstance(loaded, dict):
+                data = loaded
+        except (OSError, json.JSONDecodeError):
+            pass
+    mode = normalize_adb_mode(data.get("adbMode"))
+    serial = str(data.get("adbSerial") or "").strip()
+    connect = str(data.get("adbConnect") or "").strip()
+    if not connect and ":" in serial:
+        connect = serial
+    return {"adbMode": mode, "adbSerial": serial, "adbConnect": connect}
+
+
+def save_vision_connection(mode=None, address=None, serial=None):
+    data = {}
+    if os.path.exists(VISION_CONFIG_PATH):
+        try:
+            with open(VISION_CONFIG_PATH, "r", encoding="utf-8-sig") as f:
+                loaded = json.load(f)
+            if isinstance(loaded, dict):
+                data = loaded
+        except (OSError, json.JSONDecodeError):
+            pass
+    if mode is not None:
+        data["adbMode"] = normalize_adb_mode(mode)
+    if address is not None:
+        data["adbConnect"] = str(address or "").strip()
+    if serial is not None:
+        data["adbSerial"] = str(serial or "").strip()
+    try:
+        os.makedirs(os.path.dirname(VISION_CONFIG_PATH), exist_ok=True)
+        with open(VISION_CONFIG_PATH, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        return True, ""
+    except OSError as e:
+        return False, str(e)
+
+
 # ---------- настройки BS API (data/config.json) ----------
 def load_config():
     default = {"apiToken": "", "playerTag": "", "allowedIp": "", "settings": {}}
@@ -383,6 +603,33 @@ def save_api_settings(raw_tag, raw_token):
     parts = ["Тег сохранён: " + (tag or "не задан")]
     parts.append("токен сохранён" if has_token else "токен не задан")
     return True, "Настройки BS API сохранены (" + ", ".join(parts) + "). Перезапусти пикер, если он открыт."
+
+
+def should_show_setup():
+    """Мастер первого запуска показывается один раз; старым установкам не докучает."""
+    cfg = load_config()
+    if cfg.get("setupCompleted"):
+        return False
+    if os.path.exists(CONFIG_PATH) and (clean_token(cfg.get("apiToken")) or cfg.get("playerTag")):
+        cfg["setupCompleted"] = True
+        cfg["setupVersion"] = 1
+        try:
+            _write_config(cfg)
+        except OSError:
+            pass
+        return False
+    return True
+
+
+def mark_setup_completed():
+    cfg = load_config()
+    cfg["setupCompleted"] = True
+    cfg["setupVersion"] = 1
+    try:
+        _write_config(cfg)
+        return True
+    except OSError:
+        return False
 
 
 class ModuleProcess:
@@ -450,9 +697,12 @@ def _token_help_dialog_class(tk, messagebox):
             "и сразу появится в поле программы."
         )
 
-        def __init__(self, app):
+        def __init__(self, app, token_entry=None, tag_entry=None, on_saved=None):
             super().__init__(app)
             self.app = app
+            self.token_entry = token_entry
+            self.dialog_tag_entry = tag_entry
+            self.on_saved = on_saved
             self.title("Создать API-токен")
             self.configure(bg=app.C["bg"])
             self.resizable(True, True)
@@ -610,11 +860,17 @@ def _token_help_dialog_class(tk, messagebox):
             if len(token) < 20:
                 messagebox.showwarning("Создать токен", "Вставь ключ API, полученный на developer.brawlstars.com.", parent=self)
                 return
-            ok, msg = save_api_settings(self.app.tag_entry.get(), token)
+            tag_source = self.dialog_tag_entry or self.app.tag_entry
+            ok, msg = save_api_settings(tag_source.get(), token)
             if not ok:
                 messagebox.showwarning("Создать токен", msg, parent=self)
                 return
             self.app._apply_saved_token(msg)
+            if self.token_entry is not None:
+                self.token_entry.delete(0, "end")
+                self.token_entry.insert(0, token)
+            if self.on_saved:
+                self.on_saved(msg)
             self.destroy()
 
     return TokenHelpDialog
@@ -630,6 +886,519 @@ def build_launcher_class(tk, messagebox):
     }
     FONT = "Segoe UI"
 
+    class SetupWizard(tk.Toplevel):
+        """Одноразовый мастер первичной настройки после первого запуска."""
+
+        PREP_STEPS = (
+            ("packages", "Библиотеки Python", "Vosk, ONNX Runtime, OpenCV, Pillow, NumPy"),
+            ("voice", "Модель Vosk", "Офлайн-распознавание голосовых команд"),
+            ("vision", "ONNX-модели зрения", "Встроенные классификаторы пиков и банов"),
+            ("scrcpy", "scrcpy и ADB", "Скрытый захват экрана телефона"),
+            ("meta", "Мета-данные", "Тир-лист, карты и статистика"),
+        )
+
+        def __init__(self, app):
+            super().__init__(app)
+            self.app = app
+            self.C = C
+            self.FONT = FONT
+            self.title("Первый запуск — настройка BS Draft Helper")
+            self.configure(bg=C["bg"])
+            self.transient(app)
+            self.protocol("WM_DELETE_WINDOW", self._skip)
+
+            sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+            w = min(860, max(700, sw - 48))
+            h = min(760, max(600, sh - 80))
+            x = app.winfo_rootx() + max(0, (app.winfo_width() - w) // 2)
+            y = app.winfo_rooty() + max(0, (app.winfo_height() - h) // 2)
+            x = max(8, min(x, sw - w - 8))
+            y = max(8, min(y, sh - h - 56))
+            self.geometry(f"{w}x{h}+{x}+{y}")
+            self.minsize(700, 580)
+
+            cfg = load_config()
+            settings = cfg.get("settings") if isinstance(cfg.get("settings"), dict) else {}
+            self.tag_var = tk.StringVar(value=cfg.get("playerTag", "") or "")
+            self.token_var = tk.StringVar(value=clean_token(cfg.get("apiToken", "")))
+            self.ui_lang = settings.get("uiLang") if settings.get("uiLang") in ("en", "ru") else "en"
+            self.game_lang = settings.get("gameLang") if settings.get("gameLang") in ("en", "ru") else "en"
+            self.step = 1
+            self.profile_message = ""
+            self.prepare_started = False
+            self.prepare_running = False
+            self.prepare_queue = queue.Queue()
+            self.prepare_state = {key: {"state": "idle", "text": "Ожидает"} for key, _t, _d in self.PREP_STEPS}
+            self.prepare_messages = []
+            self.prepare_log = None
+            self.prepare_labels = {}
+            self.prepare_run_btn = None
+
+            header = tk.Frame(self, bg=C["panel"])
+            header.pack(fill="x")
+            head_in = tk.Frame(header, bg=C["panel"])
+            head_in.pack(fill="x", padx=20, pady=(16, 12))
+            tk.Label(head_in, text="Настройка перед первым запуском", bg=C["panel"], fg=C["text"],
+                     font=(FONT, 17, "bold"), anchor="w").pack(side="left")
+            self.step_label = tk.Label(head_in, text="Шаг 1 из 4", bg=C["panel"], fg=C["muted"],
+                                      font=(FONT, 10, "bold"))
+            self.step_label.pack(side="right")
+            tk.Frame(header, bg=C["border"], height=1).pack(fill="x")
+
+            self.body = tk.Frame(self, bg=C["bg"])
+            self.body.pack(fill="both", expand=True, padx=20, pady=16)
+
+            footer = tk.Frame(self, bg=C["bg"])
+            footer.pack(fill="x", padx=20, pady=(0, 16))
+            self.skip_btn = app._button(footer, "Пропустить мастер", self._skip, "chip")
+            self.skip_btn.pack(side="left")
+            self.next_btn = app._button(footer, "Далее", self._next, "primary")
+            self.next_btn.pack(side="right")
+            self.back_btn = app._button(footer, "Назад", self._back, "chip")
+            self.back_btn.pack(side="right", padx=(0, 8))
+
+            self._render_step()
+            self.update_idletasks()
+            self.grab_set()
+
+        def _close(self):
+            try:
+                self.grab_release()
+            except tk.TclError:
+                pass
+            self.destroy()
+
+        def _skip(self):
+            mark_setup_completed()
+            self.app.log("Мастер первичной настройки пропущен; повторно он не покажется.")
+            self._close()
+
+        def _remember_profile(self):
+            if getattr(self, "tag_entry", None) is not None and self.tag_entry.winfo_exists():
+                self.tag_var.set(self.tag_entry.get())
+            if getattr(self, "token_entry", None) is not None and self.token_entry.winfo_exists():
+                self.token_var.set(self.token_entry.get())
+
+        def _show_step(self, step):
+            self._remember_profile()
+            self.step = max(1, min(4, step))
+            self._render_step()
+
+        def _back(self):
+            if self.step > 1:
+                self._show_step(self.step - 1)
+
+        def _next(self):
+            if self.step < 4:
+                self._show_step(self.step + 1)
+            else:
+                self._finish()
+
+        def _clear_body(self):
+            for widget in self.body.winfo_children():
+                widget.destroy()
+            self.prepare_labels = {}
+            self.prepare_log = None
+            self.prepare_run_btn = None
+            self.tag_entry = None
+            self.token_entry = None
+            self.profile_status = None
+
+        def _render_step(self):
+            self._clear_body()
+            self.step_label.configure(text=f"Шаг {self.step} из 4")
+            self.back_btn.configure(state="normal" if self.step > 1 else "disabled")
+            self.next_btn.configure(text="Завершить" if self.step == 4 else "Далее")
+            {
+                1: self._render_profile,
+                2: self._render_prepare,
+                3: self._render_languages,
+                4: self._render_summary,
+            }[self.step]()
+
+        def _section_title(self, text, subtitle=""):
+            tk.Label(self.body, text=text, bg=C["bg"], fg=C["text"],
+                     font=(FONT, 14, "bold"), anchor="w").pack(fill="x")
+            if subtitle:
+                tk.Label(self.body, text=subtitle, bg=C["bg"], fg=C["muted"],
+                         font=(FONT, 10), anchor="w", justify="left", wraplength=780).pack(fill="x", pady=(2, 10))
+            else:
+                tk.Frame(self.body, bg=C["bg"], height=8).pack()
+
+        def _render_profile(self):
+            self._section_title(
+                "Профиль и API-токен",
+                "Тег нужен для Profile Sync и определения твоего слота. Токен — для запросов к официальному API Brawl Stars.",
+            )
+            card = tk.Frame(self.body, bg=C["panel"], highlightbackground=C["border"], highlightthickness=1)
+            card.pack(fill="x")
+            pad = tk.Frame(card, bg=C["panel"])
+            pad.pack(fill="x", padx=16, pady=16)
+            pad.grid_columnconfigure(1, weight=1)
+
+            tk.Label(pad, text="Тег игрока", bg=C["panel"], fg=C["text"], font=(FONT, 10, "bold")).grid(
+                row=0, column=0, sticky="w", padx=(0, 12), pady=5)
+            self.tag_entry = self.app._entry(pad, width=22)
+            self.tag_entry.grid(row=0, column=1, sticky="w", pady=5)
+            self.tag_entry.insert(0, self.tag_var.get())
+            tk.Label(pad, text="например #ABC123", bg=C["panel"], fg=C["muted"], font=(FONT, 9)).grid(
+                row=0, column=2, sticky="w", padx=(10, 0))
+
+            tk.Label(pad, text="API токен", bg=C["panel"], fg=C["text"], font=(FONT, 10, "bold")).grid(
+                row=1, column=0, sticky="w", padx=(0, 12), pady=5)
+            row = tk.Frame(pad, bg=C["panel"])
+            row.grid(row=1, column=1, columnspan=2, sticky="we", pady=5)
+            self.token_entry = self.app._entry(row, width=48, show="•")
+            self.token_entry.pack(side="left", fill="x", expand=True)
+            self.token_entry.insert(0, self.token_var.get())
+            self.app._button(row, "Создать токен", self._open_token_dialog, "chip").pack(side="left", padx=(8, 0))
+
+            self.profile_status = tk.Label(
+                pad, text=self.profile_message or "Ключ хранится в data/config.json и подставляется в поле под звёздочками.",
+                bg=C["panel"], fg=C["muted"], font=(FONT, 9), anchor="w", justify="left", wraplength=740,
+            )
+            self.profile_status.grid(row=2, column=1, columnspan=2, sticky="w", pady=(4, 0))
+
+            tk.Label(
+                self.body,
+                text="Можно оставить поля пустыми и заполнить позже в главном меню. Мастер больше не появится.",
+                bg=C["bg"], fg=C["muted"], font=(FONT, 9), anchor="w", justify="left", wraplength=780,
+            ).pack(fill="x", pady=(10, 0))
+
+        def _open_token_dialog(self):
+            self._remember_profile()
+            self.app._show_token_dialog(
+                token_entry=self.token_entry, tag_entry=self.tag_entry, on_saved=self._on_token_saved,
+            )
+
+        def _on_token_saved(self, msg):
+            if self.token_entry is not None and self.token_entry.winfo_exists():
+                self.token_var.set(self.token_entry.get())
+            if self.tag_entry is not None and self.tag_entry.winfo_exists():
+                self.tag_var.set(self.tag_entry.get())
+            self.profile_message = "Ключ сохранён и подставлен в поле (скрыт •)."
+            if self.profile_status is not None and self.profile_status.winfo_exists():
+                self.profile_status.configure(text=self.profile_message, fg=C["green"])
+            try:
+                self.grab_set()
+            except tk.TclError:
+                pass
+
+        def _render_prepare(self):
+            self._section_title(
+                "Подготовка программы",
+                "Проверим и доустановим библиотеки, модель Vosk, scrcpy/ADB и обновим мета-данные. "
+                "Это можно пропустить и запустить позже в главном меню.",
+            )
+            card = tk.Frame(self.body, bg=C["panel"], highlightbackground=C["border"], highlightthickness=1)
+            card.pack(fill="x")
+            pad = tk.Frame(card, bg=C["panel"])
+            pad.pack(fill="x", padx=16, pady=14)
+            for key, title, desc in self.PREP_STEPS:
+                row = tk.Frame(pad, bg=C["panel"])
+                row.pack(fill="x", pady=4)
+                left = tk.Frame(row, bg=C["panel"])
+                left.pack(side="left", fill="x", expand=True)
+                tk.Label(left, text=title, bg=C["panel"], fg=C["text"], font=(FONT, 10, "bold"), anchor="w").pack(fill="x")
+                tk.Label(left, text=desc, bg=C["panel"], fg=C["muted"], font=(FONT, 9), anchor="w").pack(fill="x")
+                lbl = tk.Label(row, text="Ожидает", bg=C["panel"], fg=C["muted"], font=(FONT, 9, "bold"))
+                lbl.pack(side="right")
+                self.prepare_labels[key] = lbl
+
+            actions = tk.Frame(self.body, bg=C["bg"])
+            actions.pack(fill="x", pady=(10, 8))
+            self.prepare_run_btn = self.app._button(actions, "Запустить подготовку", self._start_prepare, "primary")
+            self.prepare_run_btn.pack(side="left")
+            tk.Label(actions, text="Можно нажать «Далее» — подготовка продолжится в фоне.",
+                     bg=C["bg"], fg=C["muted"], font=(FONT, 9)).pack(side="left", padx=(12, 0))
+
+            log_wrap = tk.Frame(self.body, bg=C["bg"])
+            log_wrap.pack(fill="both", expand=True)
+            self.prepare_log = tk.Text(
+                log_wrap, height=9, bg=C["logbg"], fg=C["logfg"], insertbackground=C["logfg"],
+                relief="flat", bd=0, highlightthickness=1, highlightbackground=C["border"],
+                font=("Consolas", 9), wrap="word", state="disabled",
+            )
+            scroll = tk.Scrollbar(log_wrap, command=self.prepare_log.yview, bg=C["panel2"],
+                                  troughcolor=C["panel"], activebackground=C["border"],
+                                  highlightthickness=0, bd=0, width=12)
+            self.prepare_log.configure(yscrollcommand=scroll.set)
+            scroll.pack(side="right", fill="y")
+            self.prepare_log.pack(side="left", fill="both", expand=True)
+
+            self._sync_prepare_view()
+            if self.prepare_started:
+                for msg in self.prepare_messages:
+                    self._append_prepare_log(msg)
+            elif not self.prepare_running:
+                self.after(200, self._start_prepare)
+
+        def _sync_prepare_view(self):
+            colors = {"idle": C["muted"], "run": C["orange"], "ok": C["green"], "fail": C["red"]}
+            for key, state in self.prepare_state.items():
+                lbl = self.prepare_labels.get(key)
+                if lbl is not None and lbl.winfo_exists():
+                    lbl.configure(text=state["text"], fg=colors[state["state"]])
+            if self.prepare_run_btn is not None and self.prepare_run_btn.winfo_exists():
+                self.prepare_run_btn.configure(
+                    state="disabled" if self.prepare_running else "normal",
+                    text="Выполняется…" if self.prepare_running
+                    else ("Повторить подготовку" if self.prepare_started else "Запустить подготовку"),
+                )
+
+        def _append_prepare_log(self, text):
+            if self.prepare_log is None or not self.prepare_log.winfo_exists():
+                return
+            self.prepare_log.configure(state="normal")
+            self.prepare_log.insert("end", str(text) + "\n")
+            self.prepare_log.see("end")
+            self.prepare_log.configure(state="disabled")
+
+        def _put_prepare_event(self, *event):
+            # Вызывается и из рабочего потока: никаких Tk-вызовов здесь быть не должно.
+            self.prepare_queue.put(event)
+
+        def _start_prepare(self):
+            if not self.winfo_exists():
+                return
+            if self.prepare_running:
+                return
+            self._remember_profile()
+            self.prepare_started = True
+            self.prepare_running = True
+            self.prepare_messages = []
+            for key in self.prepare_state:
+                self.prepare_state[key] = {"state": "idle", "text": "Ожидает"}
+            self._sync_prepare_view()
+            if self.prepare_log is not None and self.prepare_log.winfo_exists():
+                self.prepare_log.configure(state="normal")
+                self.prepare_log.delete("1.0", "end")
+                self.prepare_log.configure(state="disabled")
+
+            def line(text):
+                text = str(text)
+                self._put_prepare_event("line", text)
+
+            def step(key, ok, msg):
+                self._put_prepare_event("step", key, ok, msg)
+
+            def work():
+                try:
+                    ok, msg = pip_install_packages(line)
+                    step("packages", ok, "Готово" if ok else "Ошибка")
+
+                    line("Проверяю модель Vosk…")
+                    path, msg = download_voice_model(line)
+                    step("voice", bool(path), "Готово" if path else "Ошибка")
+
+                    line("Проверяю ONNX-модели зрения…")
+                    path, msg = download_vision_model(line)
+                    step("vision", bool(path), "Готово" if path else "Ошибка")
+
+                    line("Проверяю scrcpy/ADB…")
+                    path, msg = download_scrcpy_bundle(line)
+                    step("scrcpy", bool(path), "Готово" if path else "Ошибка")
+
+                    line("Обновляю мета-данные (тир-лист, карты, статистика)…")
+                    code = run_streaming(
+                        [resolve_python(), "-u", os.path.join(SCRIPT_DIR, UPDATE_SCRIPT)], BASE_DIR, line,
+                    )
+                    step("meta", code == 0, "Готово" if code == 0 else f"Код {code}")
+                    self._put_prepare_event("done")
+                except Exception as e:  # noqa: BLE001
+                    line(f"Подготовка прервалась: {e}")
+                    self._put_prepare_event("done")
+
+            threading.Thread(target=work, daemon=True).start()
+            self.after(100, self._poll_prepare)
+
+        def _poll_prepare(self):
+            if not self.winfo_exists():
+                return
+            done = False
+            try:
+                while True:
+                    event = self.prepare_queue.get_nowait()
+                    if event[0] == "line":
+                        self.prepare_messages.append(event[1])
+                        self._append_prepare_log(event[1])
+                    elif event[0] == "step":
+                        _, key, ok, text = event
+                        self.prepare_state[key] = {"state": "ok" if ok else "fail", "text": text}
+                        self._sync_prepare_view()
+                    elif event[0] == "done":
+                        done = True
+            except queue.Empty:
+                pass
+            if done:
+                self.prepare_running = False
+                self._sync_prepare_view()
+            else:
+                self.after(100, self._poll_prepare)
+
+        def _flag_card(self, parent, kind, label, selected, command):
+            bg = C["panel2"] if selected else C["panel"]
+            border = C["blue"] if selected else C["border"]
+            card = tk.Frame(parent, bg=bg, highlightbackground=border, highlightthickness=2, cursor="hand2")
+            canvas = tk.Canvas(card, width=38, height=24, bg=bg, highlightthickness=0, cursor="hand2")
+            canvas.pack(side="left", padx=(12, 10), pady=10)
+            if kind == "gb":
+                canvas.configure(bg="#012169")
+                canvas.create_line(0, 0, 38, 24, fill="#ffffff", width=5)
+                canvas.create_line(38, 0, 0, 24, fill="#ffffff", width=5)
+                canvas.create_line(0, 0, 38, 24, fill="#C8102E", width=2)
+                canvas.create_line(38, 0, 0, 24, fill="#C8102E", width=2)
+                canvas.create_rectangle(15, 0, 23, 24, fill="#ffffff", outline="")
+                canvas.create_rectangle(0, 8, 38, 16, fill="#ffffff", outline="")
+                canvas.create_rectangle(17, 0, 21, 24, fill="#C8102E", outline="")
+                canvas.create_rectangle(0, 10, 38, 14, fill="#C8102E", outline="")
+            else:
+                canvas.create_rectangle(0, 0, 38, 8, fill="#ffffff", outline="")
+                canvas.create_rectangle(0, 8, 38, 16, fill="#0039A6", outline="")
+                canvas.create_rectangle(0, 16, 38, 24, fill="#D52B1E", outline="")
+            text = tk.Label(card, text=label, bg=bg, fg=C["text"], font=(FONT, 11, "bold"), cursor="hand2")
+            text.pack(side="left", padx=(0, 14), pady=10)
+            for widget in (card, canvas, text):
+                widget.bind("<Button-1>", lambda _e: command())
+            return card
+
+        def _set_lang(self, kind, value):
+            if kind == "ui":
+                self.ui_lang = value
+            else:
+                self.game_lang = value
+            self._render_step()
+
+        def _render_languages(self):
+            self._section_title(
+                "Языки программы и игры",
+                "Флаги задают язык интерфейса веб-пикера и язык игровых названий, которые распознаёт программа.",
+            )
+            for kind, title, note, current in (
+                ("ui", "Язык интерфейса программы", "Применяется в веб-пикере после сохранения.", self.ui_lang),
+                ("game", "Язык игры", "Язык названий бойцов и рекомендаций. Доступны English и Русский.", self.game_lang),
+            ):
+                tk.Label(self.body, text=title, bg=C["bg"], fg=C["text"], font=(FONT, 11, "bold"), anchor="w").pack(fill="x")
+                tk.Label(self.body, text=note, bg=C["bg"], fg=C["muted"], font=(FONT, 9), anchor="w").pack(fill="x")
+                row = tk.Frame(self.body, bg=C["bg"])
+                row.pack(fill="x", pady=(8, 16))
+                for code, label in (("en", "English"), ("ru", "Русский")):
+                    self._flag_card(
+                        row, "gb" if code == "en" else "ru", label, current == code,
+                        lambda c=code, k=kind: self._set_lang(k, c),
+                    ).pack(side="left", padx=(0, 10))
+
+        def _render_summary(self):
+            self._section_title("Всё готово", "Проверь итог и нажми «Завершить». Мастер больше не появится после первого запуска.")
+            self._remember_profile()
+            cfg = load_config()
+            token = clean_token(self.token_var.get()) or clean_token(cfg.get("apiToken", ""))
+            tag = normalize_tag(self.tag_var.get())
+            prep_ok = sum(1 for st in self.prepare_state.values() if st["state"] == "ok")
+            prep_fail = sum(1 for st in self.prepare_state.values() if st["state"] == "fail")
+            if not self.prepare_started:
+                prep = "не запускалась"
+            elif self.prepare_running:
+                prep = "выполняется в фоне"
+            elif prep_fail:
+                prep = f"завершена с ошибками ({prep_ok} из {len(self.PREP_STEPS)} готово)"
+            else:
+                prep = "выполнена"
+            card = tk.Frame(self.body, bg=C["panel"], highlightbackground=C["border"], highlightthickness=1)
+            card.pack(fill="x")
+            pad = tk.Frame(card, bg=C["panel"])
+            pad.pack(fill="x", padx=16, pady=14)
+            rows = (
+                ("Профиль", (tag or "не задан") + (" · токен задан" if token else " · токен не задан")),
+                ("Подготовка", prep),
+                ("Язык интерфейса", "English" if self.ui_lang == "en" else "Русский"),
+                ("Язык игры", "English" if self.game_lang == "en" else "Русский"),
+            )
+            for title, value in rows:
+                row = tk.Frame(pad, bg=C["panel"])
+                row.pack(fill="x", pady=4)
+                tk.Label(row, text=title, bg=C["panel"], fg=C["muted"], font=(FONT, 10), width=18, anchor="w").pack(side="left")
+                tk.Label(row, text=value, bg=C["panel"], fg=C["text"], font=(FONT, 10, "bold"), anchor="w").pack(side="left")
+            tk.Label(
+                self.body,
+                text="После завершения откроется главное меню. Настройки телефона (USB/Wi-Fi) находятся в карточке «Подключение телефона».",
+                bg=C["bg"], fg=C["muted"], font=(FONT, 9), anchor="w", justify="left", wraplength=780,
+            ).pack(fill="x", pady=(12, 0))
+
+        def _finish(self):
+            self._remember_profile()
+            tag = normalize_tag(self.tag_var.get())
+            if tag is None:
+                messagebox.showwarning("Проверьте тег", "Тег игрока — только латинские буквы и цифры.", parent=self)
+                self._show_step(1)
+                return
+            ok, msg = save_api_settings(tag, self.token_var.get())
+            if not ok:
+                messagebox.showerror("Настройка", msg, parent=self)
+                return
+            cfg = load_config()
+            settings = cfg.get("settings") if isinstance(cfg.get("settings"), dict) else {}
+            settings["uiLang"] = self.ui_lang
+            settings["gameLang"] = self.game_lang
+            cfg["settings"] = settings
+            cfg["setupCompleted"] = True
+            cfg["setupVersion"] = 1
+            try:
+                _write_config(cfg)
+            except OSError as e:
+                messagebox.showerror("Настройка", f"Не удалось сохранить настройки: {e}", parent=self)
+                return
+            self.app._apply_saved_token(msg)
+            self.app.log("Мастер первичной настройки завершён. " + msg)
+            self._close()
+
+    class _Tooltip:
+        """Small delayed hover hint that never blocks clicks."""
+
+        def __init__(self, widget, text):
+            self.widget = widget
+            self.text = text
+            self.tip = None
+            self._after = None
+            widget.bind("<Enter>", self._schedule, add="+")
+            widget.bind("<Leave>", self._hide, add="+")
+            widget.bind("<ButtonPress>", self._hide, add="+")
+
+        def _schedule(self, _event=None):
+            self._cancel()
+            self._after = self.widget.after(350, self._show)
+
+        def _cancel(self):
+            if self._after is not None:
+                try:
+                    self.widget.after_cancel(self._after)
+                except tk.TclError:
+                    pass
+                self._after = None
+
+        def _show(self):
+            self._after = None
+            if self.tip is not None:
+                return
+            x = self.widget.winfo_rootx() + 12
+            y = self.widget.winfo_rooty() + self.widget.winfo_height() + 6
+            sw, sh = self.widget.winfo_screenwidth(), self.widget.winfo_screenheight()
+            x = max(4, min(x, sw - 396))
+            y = max(4, min(y, sh - 90))
+            self.tip = tk.Toplevel(self.widget)
+            self.tip.wm_overrideredirect(True)
+            self.tip.wm_geometry(f"+{x}+{y}")
+            tk.Label(self.tip, text=self.text, bg="#1b2438", fg="#e6edf7",
+                     font=(FONT, 9), justify="left", wraplength=360,
+                     padx=10, pady=7, highlightthickness=1,
+                     highlightbackground="#44506b").pack()
+
+        def _hide(self, _event=None):
+            self._cancel()
+            if self.tip is not None:
+                self.tip.destroy()
+                self.tip = None
+
     class Launcher(tk.Tk):
         MODULES = [
             ("picker", "Пикер бравлеров", "Веб-интерфейс драфта в браузере · 127.0.0.1:8000", PICKER_SCRIPT, "Открыть", PICKER_URL),
@@ -639,10 +1408,10 @@ def build_launcher_class(tk, messagebox):
 
         def __init__(self):
             super().__init__()
-            self.title(f"BS Draft Helper {VERSION} — главное меню")
+            self.title(f"BS Draft Helper {VERSION}")
             sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
-            w = min(940, max(640, sw - 48))
-            h = min(880, max(520, sh - 96))
+            w = min(940, max(640, sw - 32))
+            h = min(980, max(520, sh - 32))
             w = min(w, max(480, sw - 16))
             h = min(h, max(420, sh - 48))
             x = max(0, (sw - w) // 2)
@@ -667,6 +1436,14 @@ def build_launcher_class(tk, messagebox):
             self.after(100, self._drain_events)
             self.after(250, self._refresh_statuses)
             self.log(f"Главное меню запущено (версия {VERSION}). Включай нужные модули или нажми «Установить зависимости».")
+            if should_show_setup():
+                self.after(300, self._show_setup_wizard)
+
+        def _show_setup_wizard(self):
+            if getattr(self, "setup_wizard", None) is not None and self.setup_wizard.winfo_exists():
+                self.setup_wizard.lift()
+                return
+            self.setup_wizard = SetupWizard(self)
 
         # ---------- виджеты в стиле сайта ----------
         def _label(self, parent, text, size=11, bold=False, fg=None, bg=None, **kw):
@@ -770,13 +1547,13 @@ def build_launcher_class(tk, messagebox):
 
         def _card(self, parent, title, expand=False):
             card = tk.Frame(parent, bg=C["panel"], highlightbackground=C["border"], highlightthickness=1)
-            card.pack(fill="both" if expand else "x", expand=expand, padx=18, pady=(0, 12))
+            card.pack(fill="both" if expand else "x", expand=expand, padx=18, pady=(0, 8))
             head = tk.Frame(card, bg=C["panel"])
-            head.pack(fill="x", padx=16, pady=(12, 6))
+            head.pack(fill="x", padx=16, pady=(8, 4))
             tk.Label(head, text=title.upper(), bg=C["panel"], fg=C["muted"],
                      font=(FONT, 9, "bold")).pack(anchor="w")
             body = tk.Frame(card, bg=C["panel"])
-            body.pack(fill="both" if expand else "x", expand=expand, padx=16, pady=(0, 14))
+            body.pack(fill="both" if expand else "x", expand=expand, padx=16, pady=(0, 8))
             return body
 
         # ---------- сборка окна ----------
@@ -784,17 +1561,15 @@ def build_launcher_class(tk, messagebox):
             header = tk.Frame(self, bg=C["panel"])
             header.pack(fill="x")
             inner = tk.Frame(header, bg=C["panel"])
-            inner.pack(fill="x", padx=18, pady=(16, 14))
+            inner.pack(fill="x", padx=18, pady=(10, 8))
             row = tk.Frame(inner, bg=C["panel"])
             row.pack(fill="x")
             tk.Label(row, text="BS Draft Helper", bg=C["panel"], fg=C["text"],
                      font=(FONT, 20, "bold")).pack(side="left")
             tk.Label(row, text=f"v{VERSION}", bg=C["blue"], fg="#ffffff",
                      font=(FONT, 9, "bold"), padx=8, pady=2).pack(side="left", padx=(10, 0), pady=(6, 0))
-            tk.Label(row, text="Подсказки пиков и банов Brawl Stars", bg=C["panel"], fg=C["muted"],
-                     font=(FONT, 10)).pack(side="right", pady=(8, 0))
             tk.Frame(header, bg=C["border"], height=1).pack(fill="x")
-            tk.Frame(self, bg=C["bg"], height=14).pack(fill="x")
+            tk.Frame(self, bg=C["bg"], height=8).pack(fill="x")
 
             scroll_wrap = tk.Frame(self, bg=C["bg"])
             scroll_wrap.pack(fill="both", expand=True)
@@ -819,21 +1594,22 @@ def build_launcher_class(tk, messagebox):
             body = self._card(content, "Модули")
             for i, (mid, title, desc, _script, extra_btn_text, extra_url) in enumerate(self.MODULES):
                 if i:
-                    tk.Frame(body, bg=C["border"], height=1).pack(fill="x", pady=8)
+                    tk.Frame(body, bg=C["border"], height=1).pack(fill="x", pady=4)
                 rowf = tk.Frame(body, bg=C["panel"])
-                rowf.pack(fill="x", pady=2)
+                rowf.pack(fill="x", pady=1)
                 left = tk.Frame(rowf, bg=C["panel"])
                 left.pack(side="left", fill="x", expand=True)
-                tk.Label(left, text=title, bg=C["panel"], fg=C["text"],
-                         font=(FONT, 12, "bold")).pack(anchor="w")
-                tk.Label(left, text=desc, bg=C["panel"], fg=C["muted"],
-                         font=(FONT, 9)).pack(anchor="w", pady=(2, 0))
+                title_lbl = tk.Label(left, text=title, bg=C["panel"], fg=C["text"],
+                                     font=(FONT, 12, "bold"))
+                title_lbl.pack(anchor="w")
+                _Tooltip(title_lbl, desc)
                 btns = tk.Frame(rowf, bg=C["panel"])
                 btns.pack(side="right")
                 if extra_btn_text and extra_url:
                     self._button(btns, extra_btn_text, lambda u=extra_url: self._open_url(u), "chip").pack(side="left", padx=(0, 8))
                 btn = self._button(btns, "Запустить", lambda m=mid: self._on_toggle(m), "primary")
                 btn.pack(side="left")
+                _Tooltip(btn, desc)
                 self.action_btns[mid] = btn
                 status = tk.Label(rowf, text="○ Остановлен", bg=C["panel"], fg=C["muted"],
                                   font=(FONT, 9, "bold"), anchor="e")
@@ -846,12 +1622,12 @@ def build_launcher_class(tk, messagebox):
             cfg = load_config()
             has_token = bool(clean_token(cfg.get("apiToken", "")))
 
-            self._label(body, "Тег игрока").grid(row=0, column=0, sticky="w", pady=5, padx=(0, 12))
+            tag_lbl = self._label(body, "Тег игрока")
+            tag_lbl.grid(row=0, column=0, sticky="w", pady=5, padx=(0, 12))
+            _Tooltip(tag_lbl, "Свой тег из профиля Brawl Stars, например #ABC123.")
             self.tag_entry = self._entry(body, width=18)
             self.tag_entry.grid(row=0, column=1, sticky="w", pady=5)
             self.tag_entry.insert(0, cfg.get("playerTag", "") or "")
-            self._label(body, "свой тег из профиля Brawl Stars", size=9, fg=C["muted"]).grid(
-                row=0, column=2, sticky="w", padx=(10, 0))
 
             self._label(body, "API токен").grid(row=1, column=0, sticky="w", pady=5, padx=(0, 12))
             token_row = tk.Frame(body, bg=C["panel"])
@@ -864,8 +1640,7 @@ def build_launcher_class(tk, messagebox):
 
             self.token_hint = self._label(
                 body,
-                "Токен сохранён в data/config.json и подставлен в поле (скрыт •)." if has_token
-                else "Токен не задан — нажми «Создать токен» или вставь ключ с developer.brawlstars.com.",
+                "" if has_token else "Токен не задан",
                 size=9, fg=C["muted"])
             self.token_hint.grid(row=2, column=1, columnspan=2, sticky="w")
 
@@ -874,6 +1649,35 @@ def build_launcher_class(tk, messagebox):
             self._button(r3, "Сохранить", self._on_save_settings, "primary").pack(side="left")
             self.save_label = tk.Label(r3, text="", bg=C["panel"], fg=C["muted"], font=(FONT, 9))
             self.save_label.pack(side="left", padx=(12, 0))
+
+            # --- подключение телефона ---
+            body = self._card(content, "Подключение телефона")
+            conn = load_vision_connection()
+            self.adb_mode_var = tk.StringVar(value=conn["adbMode"])
+            mode_row = tk.Frame(body, bg=C["panel"])
+            mode_row.pack(fill="x")
+            self._label(mode_row, "Способ подключения").pack(side="left", padx=(0, 12))
+            self.adb_mode_usb_btn = self._button(mode_row, "USB", lambda: self._set_adb_mode("usb"), "chip")
+            self.adb_mode_usb_btn.pack(side="left")
+            _Tooltip(self.adb_mode_usb_btn, "USB: подключите телефон кабелем, включите «Отладка по USB» и подтвердите разрешение на экране.")
+            self.adb_mode_wifi_btn = self._button(mode_row, "Wi-Fi ADB", lambda: self._set_adb_mode("wifi"), "chip")
+            self.adb_mode_wifi_btn.pack(side="left", padx=(6, 0))
+            _Tooltip(self.adb_mode_wifi_btn, "Wi-Fi ADB: телефон и ПК в одной Wi-Fi сети. Введите IP:порт (обычно :5555) и нажмите «Проверить».")
+            self.adb_mode_hint = self._label(body, "", size=9, fg=C["muted"])  # only used for state updates, hidden to reduce clutter
+
+            addr_row = tk.Frame(body, bg=C["panel"])
+            addr_row.pack(fill="x")
+            self._label(addr_row, "IP:порт телефона").pack(side="left", padx=(0, 12))
+            self.adb_address_entry = self._entry(addr_row, width=24)
+            self.adb_address_entry.pack(side="left")
+            if conn["adbConnect"]:
+                self.adb_address_entry.insert(0, conn["adbConnect"])
+            self._button(addr_row, "Проверить", self._on_phone_check, "primary").pack(side="left", padx=(10, 0))
+            self._button(addr_row, "Настроить Wi-Fi через USB", self._on_phone_setup_wifi, "chip").pack(side="left", padx=(8, 0))
+
+            self.phone_status = self._label(body, "Подключение не проверено", size=9, fg=C["muted"])
+            self.phone_status.pack(fill="x", pady=(8, 0))
+            self._sync_adb_mode_buttons()
 
             # --- сервис ---
             body = self._card(content, "Сервис")
@@ -889,7 +1693,7 @@ def build_launcher_class(tk, messagebox):
 
             # --- журнал ---
             body = self._card(content, "Журнал", expand=True)
-            self.log_text = tk.Text(body, height=8, bg=C["logbg"], fg=C["logfg"],
+            self.log_text = tk.Text(body, height=5, bg=C["logbg"], fg=C["logfg"],
                                     insertbackground=C["logfg"], relief="flat", bd=0,
                                     highlightthickness=1, highlightbackground=C["border"],
                                     font=("Consolas", 10), wrap="word", state="disabled")
@@ -938,6 +1742,9 @@ def build_launcher_class(tk, messagebox):
                         self.task_label.configure(text=text, fg=C["green"] if ok else C["red"])
                         self._set_busy(False)
                         self._refresh_statuses()
+                    elif kind == "phone_result":
+                        _, mode, ok, msg, address = ev
+                        self._apply_phone_result(mode, ok, msg, address)
             except queue.Empty:
                 pass
             self.after(100, self._drain_events)
@@ -1013,6 +1820,18 @@ def build_launcher_class(tk, messagebox):
                         "Нажми «Установить зависимости».",
                     )
                     return
+                mode = normalize_adb_mode(self.adb_mode_var.get())
+                if mode == "wifi":
+                    address = parse_wifi_address(self.adb_address_entry.get().strip())
+                    if not address:
+                        messagebox.showwarning(
+                            "Wi-Fi ADB",
+                            "Укажите IP телефона в виде 192.168.1.50:5555 или включите Wi-Fi ADB через USB.",
+                        )
+                        return
+                    save_vision_connection(mode="wifi", address=address, serial=address)
+                else:
+                    save_vision_connection(mode="usb")
 
             script = dict((m[0], m[3]) for m in self.MODULES)[mid]
             env_extra = {"BS_VOSK_MODEL": self.voice_model_path} if mid == "voice" else None
@@ -1076,9 +1895,9 @@ def build_launcher_class(tk, messagebox):
             self.token_entry.delete(0, "end")
             if token and "•" not in token and "ВСТАВЬТЕ_СЮДА" not in token:
                 self.token_entry.insert(0, token)
-                self.token_hint.configure(text="Токен сохранён в data/config.json и подставлен в поле (скрыт •).")
+                self.token_hint.configure(text="")
             else:
-                self.token_hint.configure(text="Токен не задан — нажми «Создать токен» или вставь ключ с developer.brawlstars.com.")
+                self.token_hint.configure(text="Токен не задан")
             self.tag_entry.delete(0, "end")
             self.tag_entry.insert(0, cfg.get("playerTag", "") or "")
             if msg:
@@ -1094,9 +1913,96 @@ def build_launcher_class(tk, messagebox):
             else:
                 messagebox.showwarning("Настройки BS API", msg)
 
-        def _on_create_token(self):
+        # ---------- подключение телефона ----------
+        def _sync_adb_mode_buttons(self):
+            mode = normalize_adb_mode(self.adb_mode_var.get())
+            for btn, selected in (
+                (self.adb_mode_usb_btn, mode == "usb"),
+                (self.adb_mode_wifi_btn, mode == "wifi"),
+            ):
+                btn.configure(
+                    bg=C["blue"] if selected else C["panel2"],
+                    activebackground=C["blue_active"] if selected else C["border"],
+                    fg="#ffffff" if selected else C["text"],
+                )
+            if mode == "wifi":
+                self.adb_mode_hint.configure(
+                    text="Wi-Fi ADB: телефон и ПК в одной Wi-Fi сети. Введите IP:порт (обычно :5555) и нажмите «Проверить».")
+                self.adb_address_entry.configure(state="normal")
+            else:
+                self.adb_mode_hint.configure(
+                    text="USB: подключите телефон кабелем, включите «Отладка по USB» и подтвердите разрешение на экране.")
+                self.adb_address_entry.configure(state="disabled")
+
+        def _set_adb_mode(self, mode):
+            mode = normalize_adb_mode(mode)
+            self.adb_mode_var.set(mode)
+            self._sync_adb_mode_buttons()
+            ok, err = save_vision_connection(mode=mode)
+            if not ok:
+                self._set_phone_status(False, f"Не удалось сохранить режим подключения: {err}")
+                return
+            self._set_phone_status(True, "Режим подключения сохранён: " + ("USB" if mode == "usb" else "Wi-Fi ADB"))
+
+        def _set_phone_status(self, ok, text):
+            self.phone_status.configure(text=text, fg=C["green"] if ok else C["red"])
+            self.log("[phone] " + text)
+
+        def _on_phone_check(self):
+            mode = normalize_adb_mode(self.adb_mode_var.get())
+            raw = self.adb_address_entry.get().strip()
+            address = ""
+            if mode == "wifi":
+                address = parse_wifi_address(raw) or ""
+                if not address:
+                    self._set_phone_status(False, "Укажите IP телефона в виде 192.168.1.50:5555.")
+                    return
+            self._set_phone_status(True, "Проверяю подключение…")
+
+            def work():
+                try:
+                    ok, msg = probe_phone_connection(mode, address)
+                except Exception as e:  # noqa: BLE001
+                    ok, msg = False, f"Ошибка проверки подключения: {e}"
+                self._push(("phone_result", mode, ok, msg, address))
+
+            threading.Thread(target=work, daemon=True).start()
+
+        def _on_phone_setup_wifi(self):
+            self._set_phone_status(True, "Перевожу телефон в режим ADB по Wi-Fi (подключите его кабелем на время настройки)…")
+
+            def work():
+                try:
+                    preferred = load_vision_connection().get("adbSerial", "")
+                    ok, msg, address = setup_wifi_adb_via_usb(preferred_serial=preferred)
+                except Exception as e:  # noqa: BLE001
+                    ok, msg, address = False, f"Ошибка настройки Wi-Fi ADB: {e}", ""
+                self._push(("phone_result", "wifi", ok, msg, address))
+
+            threading.Thread(target=work, daemon=True).start()
+
+        def _apply_phone_result(self, mode, ok, msg, address):
+            mode = normalize_adb_mode(mode)
+            self.adb_mode_var.set(mode)
+            if mode == "wifi" and address:
+                self.adb_address_entry.configure(state="normal")
+                self.adb_address_entry.delete(0, "end")
+                self.adb_address_entry.insert(0, address)
+                saved, err = save_vision_connection(mode="wifi", address=address, serial=address)
+            else:
+                saved, err = save_vision_connection(mode=mode)
+            self._sync_adb_mode_buttons()
+            if not saved:
+                self._set_phone_status(False, f"Не удалось сохранить подключение: {err}")
+                return
+            self._set_phone_status(ok, msg)
+
+        def _show_token_dialog(self, token_entry=None, tag_entry=None, on_saved=None):
             TokenHelpDialog = _token_help_dialog_class(tk, messagebox)
-            TokenHelpDialog(self)
+            return TokenHelpDialog(self, token_entry=token_entry, tag_entry=tag_entry, on_saved=on_saved)
+
+        def _on_create_token(self):
+            self._show_token_dialog()
 
         # ---------- долгие операции (установка/обновление) ----------
         def _set_busy(self, busy):
