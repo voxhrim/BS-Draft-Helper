@@ -219,6 +219,8 @@
       banBtn: "⊘ BAN", pickBtn: "✓ PICK", undoBtn: "↶ UNDO",
       bansPrompt: (n) => `Select 6 bans (${n}/6)`,
       pickPrompt: (n, team) => `Pick #${n} — ${team}`,
+      lowRankPick: "Pick for your team",
+      rankLabel: "Ranked Elo",
       draftDone: "Draft complete",
       blue: "BLUE", red: "RED", blueFirst: "BLUE 1st", redFirst: "RED 1st",
       searchMap: "Search map...", searchBrawler: "найти 🔍",
@@ -286,6 +288,8 @@
       banBtn: "⊘ БАН", pickBtn: "✓ ПИК", undoBtn: "↶ ОТМЕНА",
       bansPrompt: (n) => `Выберите 6 банов (${n}/6)`,
       pickPrompt: (n, team) => `Пик #${n} — ${team}`,
+      lowRankPick: "Пик для своей команды",
+      rankLabel: "Рейтинговый Elo",
       draftDone: "Драфт завершён",
       blue: "СИНИЕ", red: "КРАСНЫЕ", blueFirst: "СИНИЕ 1-е", redFirst: "КРАСНЫЕ 1-е",
       searchMap: "Поиск карты...", searchBrawler: "найти 🔍",
@@ -920,6 +924,27 @@
     }
   }
 
+  function isLowRankDraft() {
+    const prof = state.playerProfile || {};
+    const rankName = String(prof.rankedRankName || prof.highestAllTimeRankedRankName || "").trim();
+    return /\b(BRONZE|SILVER|GOLD|DIAMOND)\b/i.test(rankName);
+  }
+
+  function nextBlueSlot() {
+    const order = getOrderTeams();
+    for (let i = 0; i < order.length; i++) {
+      if (order[i] === "blue" && state.picks[i] === null) return i;
+    }
+    return -1;
+  }
+
+  function normalizeLowRankActiveSlot() {
+    if (state.phase !== "picks" || !isLowRankDraft()) return;
+    const order = getOrderTeams();
+    if (state.activeSlot >= 0 && order[state.activeSlot] === "blue" && state.picks[state.activeSlot] === null) return;
+    state.activeSlot = nextBlueSlot();
+  }
+
   function loadLocalCache() {
     try {
       const prof = localStorage.getItem("bs_player_profile");
@@ -1062,8 +1087,12 @@
         state.bans.push(brawlerId);
         if (state.bans.length === 6) {
           state.phase = "picks";
-          state.activeSlot = state.picks.findIndex((p) => p === null);
-          if (state.activeSlot < 0) state.activeSlot = 0;
+          if (isLowRankDraft()) {
+            state.activeSlot = nextBlueSlot();
+          } else {
+            state.activeSlot = state.picks.findIndex((p) => p === null);
+            if (state.activeSlot < 0) state.activeSlot = 0;
+          }
         }
       }
       renderAll();
@@ -1071,14 +1100,24 @@
     }
     if (state.bans.includes(brawlerId) || state.picks.includes(brawlerId)) return;
     pushHistory();
-    const target = state.activeSlot >= 0 && state.activeSlot < 6 ? state.activeSlot : state.picks.findIndex((p) => p === null);
+    const lowRank = isLowRankDraft();
+    const order = getOrderTeams();
+    const activeBlueEmpty = state.activeSlot >= 0 && state.activeSlot < 6
+      && order[state.activeSlot] === "blue" && state.picks[state.activeSlot] === null;
+    const target = lowRank
+      ? (activeBlueEmpty ? state.activeSlot : nextBlueSlot())
+      : (state.activeSlot >= 0 && state.activeSlot < 6 ? state.activeSlot : state.picks.findIndex((p) => p === null));
     if (target < 0) return;
     state.picks[target] = brawlerId;
     if (target === state.config.settings.mySlotIndex) {
       state.forceShowBoard = false;
     }
-    const nextEmpty = state.picks.findIndex((p) => p === null);
-    state.activeSlot = nextEmpty >= 0 ? nextEmpty : -1;
+    if (lowRank) {
+      state.activeSlot = nextBlueSlot();
+    } else {
+      const nextEmpty = state.picks.findIndex((p) => p === null);
+      state.activeSlot = nextEmpty >= 0 ? nextEmpty : -1;
+    }
     state.searchText = "";
     document.getElementById("brawlerSearchInput").value = "";
     renderAll();
@@ -1094,7 +1133,7 @@
     state.picks.forEach((pid, i) => {
       if (!pid || pid === b.id) return;
       if (order[i] === curTeam) allyIds.push(pid);
-      else enemyIds.push(pid);
+      else if (!neutralSlot) enemyIds.push(pid);
     });
     const allies = allyIds.map((id) => state.brawlerMap.get(id)).filter(Boolean);
     const enemies = enemyIds.map((id) => state.brawlerMap.get(id)).filter(Boolean);
@@ -1276,9 +1315,12 @@
       }
     }
     if (synergyIcons.length) {
-      compMult *= 1.0 + Math.min(0.08, 0.045 * synergyIcons.length);
+      // В Алмазе и ниже враг неизвестен: синергия с союзниками важнее матч-апов.
+      compMult *= 1.0 + (neutralSlot
+        ? Math.min(0.16, 0.065 * synergyIcons.length)
+        : Math.min(0.08, 0.045 * synergyIcons.length));
     }
-    compMult = clamp(compMult, 0.62, 1.18);
+    compMult = clamp(compMult, 0.62, neutralSlot ? 1.24 : 1.18);
 
     // 5. Слой 2B: 1-шаговый Minimax Lookahead (защита от следующего пика / ластпика врага)
     let safetyMult = 1.0;
@@ -2181,6 +2223,7 @@
   }
 
   let mapNoticeTimer = null, mapNoticeHideTimer = null;
+  let lastMapNoticeKey = "", lastMapNoticeAt = 0;
   function showDetectedMap(map) {
     const el = document.getElementById("mapNotice");
     const img = document.getElementById("mapNoticeImg");
@@ -2188,6 +2231,11 @@
     if (!el || !img || !map) return;
     const urls = getMapThumbUrls(map);
     if (!urls.length) return;
+    const mapKey = String(map.id || mName(map));
+    const now = Date.now();
+    if (mapKey === lastMapNoticeKey && now - lastMapNoticeAt < 5000) return;
+    lastMapNoticeKey = mapKey;
+    lastMapNoticeAt = now;
     if (mapNoticeTimer) clearTimeout(mapNoticeTimer);
     if (mapNoticeHideTimer) clearTimeout(mapNoticeHideTimer);
     const apply = (u) => {
@@ -2204,17 +2252,22 @@
           el.classList.remove("show", "leaving");
           el.classList.add("hidden");
         }, 280);
-      }, 3000);
+      }, 5000);
     };
     let i = 0;
     const probe = new Image();
     probe.referrerPolicy = "no-referrer";
     probe.onload = () => apply(probe.src);
-    probe.onerror = () => { i += 1; if (i < urls.length) probe.src = urls[i]; };
+    probe.onerror = () => {
+      i += 1;
+      if (i < urls.length) probe.src = urls[i];
+      else lastMapNoticeKey = "";
+    };
     probe.src = urls[0];
   }
 
   function renderAll() {
+    normalizeLowRankActiveSlot();
     const myCtx = getMyPickedContext();
     const curMyBid = myCtx ? myCtx.brawler.id : null;
     if (curMyBid && curMyBid !== state.lastGuidedPickId) {
@@ -2374,8 +2427,24 @@
       badge.textContent = L.pickPhase; badge.classList.add("picks");
       if (state.activeSlot >= 0) {
         const order = getOrderTeams();
-        turn.textContent = L.pickPrompt(state.activeSlot + 1, order[state.activeSlot] === "blue" ? L.blue : L.red);
+        turn.textContent = isLowRankDraft()
+          ? L.lowRankPick
+          : L.pickPrompt(state.activeSlot + 1, order[state.activeSlot] === "blue" ? L.blue : L.red);
       } else turn.textContent = L.draftDone;
+    }
+
+    const rankBadge = document.getElementById("rankBadge");
+    if (rankBadge) {
+      const prof = state.playerProfile || {};
+      const elo = Number(prof.rankedElo);
+      if (Number.isFinite(elo) && elo > 0) {
+        rankBadge.textContent = String(Math.round(elo));
+        rankBadge.title = prof.rankedRankName ? `${L.rankLabel}: ${prof.rankedRankName}` : L.rankLabel;
+        rankBadge.classList.remove("hidden");
+      } else {
+        rankBadge.classList.add("hidden");
+        rankBadge.textContent = "";
+      }
     }
 
     if (state.selectedMap) {
@@ -2388,6 +2457,7 @@
 
   function renderTeams() {
     const order = getOrderTeams();
+    const lowRank = isLowRankDraft();
     const blueWrap = document.getElementById("blueSlots"), redWrap = document.getElementById("redSlots");
     blueWrap.innerHTML = ""; redWrap.innerHTML = "";
     const blueIndices = [], redIndices = [];
@@ -2399,7 +2469,12 @@
       div.className = "slot-blue";
       if (state.phase === "picks" && state.activeSlot === idx) div.classList.add("active");
       if (state.config.settings.mySlotIndex === idx) div.classList.add("is-me");
-      div.onclick = () => { state.phase = "picks"; state.activeSlot = idx; renderAll(); };
+      div.onclick = () => {
+        state.phase = "picks";
+        if (lowRank && state.picks[idx] !== null) return;
+        state.activeSlot = idx;
+        renderAll();
+      };
       const num = document.createElement("div"); num.className = "pick-num"; num.textContent = String(idx + 1);
       if (b) { const img = document.createElement("img"); img.className = "slot-portrait"; img.src = CDN(b.id); div.appendChild(img); }
       else { const ph = document.createElement("div"); ph.className = "slot-placeholder"; ph.textContent = "?"; div.appendChild(ph); }
@@ -2417,7 +2492,10 @@
       const bid = state.picks[idx], b = bid ? state.brawlerMap.get(bid) : null;
       const div = document.createElement("div"); div.className = "slot-red";
       if (state.phase === "picks" && state.activeSlot === idx) div.classList.add("active");
-      div.onclick = () => { state.phase = "picks"; state.activeSlot = idx; renderAll(); };
+      div.onclick = () => {
+        if (lowRank) return;
+        state.phase = "picks"; state.activeSlot = idx; renderAll();
+      };
       const num = document.createElement("div"); num.className = "pick-num"; num.textContent = String(idx + 1);
       if (b) {
         const img = document.createElement("img"); img.src = CDN(b.id);
@@ -2530,6 +2608,7 @@
     const listEl = document.getElementById("recList"), ctxEl = document.getElementById("recContext");
     const enemyOverlay = document.getElementById("enemyPickOverlay");
     const isBanPhase = state.phase === "bans";
+    const lowRank = isLowRankDraft();
 
     if (bottomWin) bottomWin.classList.toggle("ban-mode", isBanPhase);
     if (enemyOverlay) enemyOverlay.classList.add("hidden");
@@ -2549,11 +2628,11 @@
 
     const order = getOrderTeams();
     const slot = state.activeSlot >= 0 ? state.activeSlot : 0;
-    const isEnemyTurn = !isBanPhase && order[slot] === "red";
+    const isEnemyTurn = !isBanPhase && !lowRank && order[slot] === "red";
 
     // 2. Фаза банов (красные) или ход синих/зелёных; для пика врага
     // предложения считаются с точки зрения красных и показываются под затемнением.
-    const isMySlot = !isBanPhase && slot === state.config.settings.mySlotIndex;
+    const isMySlot = !isBanPhase && (lowRank ? true : slot === state.config.settings.mySlotIndex);
     const taken = new Set([...state.bans, ...state.picks.filter(Boolean)]);
     let pool = state.meta.brawlers.filter((b) => !taken.has(b.id));
 
@@ -2567,17 +2646,19 @@
         ctxEl.textContent = `${mName(state.selectedMap)} • ${L.banRecsTitle}`;
       } else if (isEnemyTurn) {
         ctxEl.textContent = `${mName(state.selectedMap)} • ${L.pickPrompt(slot + 1, L.red)}`;
+      } else if (lowRank) {
+        ctxEl.textContent = `${mName(state.selectedMap)} • ${L.lowRankPick}`;
       } else {
         const who = isMySlot ? L.mySlotTag : L.allySlotTag;
         ctxEl.textContent = `${mName(state.selectedMap)} • ${L.pickPrompt(slot + 1, L.blue)} (${who})`;
       }
     } else {
-      ctxEl.textContent = isEnemyTurn ? L.pickPrompt(slot + 1, L.red) : "";
+      ctxEl.textContent = isEnemyTurn ? L.pickPrompt(slot + 1, L.red) : (lowRank && !isBanPhase ? L.lowRankPick : "");
     }
 
     let draftCtx = null;
     if (!isBanPhase && state.selectedMap) {
-      const curTeam = order[slot] || "blue";
+      const curTeam = lowRank ? "blue" : (order[slot] || "blue");
       const curAllies = [];
       const curEnemies = [];
       state.picks.forEach((pid, i) => {
@@ -2585,7 +2666,7 @@
         const br = state.brawlerMap.get(pid);
         if (!br) return;
         if (order[i] === curTeam) curAllies.push(br);
-        else curEnemies.push(br);
+        else if (!lowRank) curEnemies.push(br);
       });
       const curBans = state.bans.map((id) => state.brawlerMap.get(id)).filter(Boolean);
       draftCtx = buildDraftContext(state.selectedMap, slot, curAllies, curEnemies, curBans);
@@ -2594,7 +2675,7 @@
     const banCtx = isBanPhase ? buildBanContext(pool) : null;
     const scorer = isBanPhase
       ? (b) => scoreBan(b, banCtx)
-      : (b) => scoreBrawler(b, slot, isMySlot, false, draftCtx);
+      : (b) => scoreBrawler(b, slot, isMySlot, lowRank, draftCtx);
 
     const topItems = pool
       .map(scorer)
@@ -2877,16 +2958,33 @@
 
   function closeTokenHelp() { document.getElementById("tokenHelpModal").classList.add("hidden"); }
 
-  function confirmTokenHelp() {
+  async function confirmTokenHelp() {
     const input = document.getElementById("tokenHelpInput");
+    const status = document.getElementById("tokenMyIp");
     const token = input.value.replace(/\s+/g, "").replace(/^Bearer\s*/i, "").trim();
     if (token.length < 20) {
-      document.getElementById("tokenMyIp").textContent = "Вставь ключ API, полученный на developer.brawlstars.com";
+      status.textContent = "Вставь ключ API, полученный на developer.brawlstars.com";
       return;
     }
-    document.getElementById("cfgApiToken").value = token;
-    document.getElementById("saveStatus").textContent = "Токен вставлен — нажми «Сохранить»";
-    closeTokenHelp();
+    status.textContent = "Сохраняю токен…";
+    try {
+      const resp = await fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apiToken: token }),
+      });
+      if (!resp.ok) {
+        status.textContent = "Не удалось сохранить токен — попробуй ещё раз";
+        return;
+      }
+      state.config.hasToken = true;
+      // В поле показываем только маску: сам ключ хранится в data/config.json.
+      document.getElementById("cfgApiToken").value = TOKEN_MASK;
+      document.getElementById("saveStatus").textContent = t().saved;
+      closeTokenHelp();
+    } catch {
+      status.textContent = "Нет связи с локальным сервером";
+    }
   }
 
   function bindHorizontalScroll(vp, shouldSkip) {

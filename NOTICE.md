@@ -16,4 +16,4 @@ The project's own source code is licensed under the PolyForm Noncommercial Licen
 
 ## Third-party components
 
-The project uses third-party components, including Python, scrcpy, ADB, Vosk, ONNX Runtime, OpenCV, NumPy, and Pillow. They remain under their own licenses and copyright notices. See the license files supplied with those components.
+The project uses third-party components, including Python, scrcpy, ADB, Vosk, ONNX Runtime, OpenCV, NumPy, Pillow, and Segno (QR code generator, BSD license, vendored in `program/segno`). They remain under their own licenses and copyright notices. See the license files supplied with those components.

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>BS Draft Helper</title>
-  <link rel="stylesheet" href="style.css?v=13" />
+  <link rel="stylesheet" href="style.css?v=14" />
 </head>
 <body>
   <div class="app">
@@ -37,6 +37,7 @@
           <button id="ownedFilterBtn" class="btn-icon" title="Available only">✓</button>
           <button id="resetBtn" class="btn-icon danger" title="Reset draft">↻</button>
           <button id="settingsBtn" class="btn-icon" title="Settings">⚙</button>
+          <span id="rankBadge" class="rank-badge hidden" title="Ranked Elo"></span>
         </div>
       </header>
 
@@ -225,7 +226,7 @@
             <li>Заполни <b>KEY NAME</b> (например, BS Draft Helper) и <b>DESCRIPTION</b>.</li>
             <li>В <b>ALLOWED IP ADDRESSES</b> нажми <b>+ ADD IP ADDRESS</b> и добавь свой IP (кнопка «Мой IP» покажет его). Без IP ключ действует только 24 часа.</li>
             <li>Нажми <b>Create Key</b> и скопируй ключ — он показывается один раз.</li>
-            <li>Вставь ключ в поле ниже и нажми <b>ОК</b>, затем «Сохранить».</li>
+            <li>Вставь ключ в поле ниже и нажми <b>ОК</b> — ключ сразу сохранится и появится в поле токена под звёздочками.</li>
           </ol>
           <div class="inline-row">
             <button id="openDevPortalBtn" class="btn-chip accent" type="button">Открыть developer.brawlstars.com</button>
@@ -249,7 +250,7 @@
   </div>
 
   <script src="guide.js?v=1"></script>
-  <script src="app.js?v=21"></script>
+  <script src="app.js?v=23"></script>
   <script src="voice.js?v=3"></script>
   <script src="vision.js?v=2"></script>
 </body>

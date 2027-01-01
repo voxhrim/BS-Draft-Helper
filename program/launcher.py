@@ -7,12 +7,15 @@ ONNX-модель и встроенный пакет scrcpy/ADB, обновля�
 хранит настройки BS API.
 """
 
+import base64
 import importlib.util
+import io
 import ipaddress
 import json
 import os
 import queue
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -330,16 +333,20 @@ def find_adb():
     return shutil.which("adb")
 
 
-def _run_adb(args, adb_path=None, timeout=20):
+def _run_adb(args, adb_path=None, timeout=20, env=None):
     adb = adb_path or find_adb()
     if not adb:
         return 127, "", "adb не найден"
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    env_vars = None
+    if env:
+        env_vars = os.environ.copy()
+        env_vars.update(env)
     try:
         res = subprocess.run(
             [adb, *args], cwd=BASE_DIR, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
-            timeout=timeout, creationflags=flags,
+            timeout=timeout, creationflags=flags, env=env_vars,
         )
         return res.returncode, res.stdout.strip(), ""
     except (OSError, subprocess.SubprocessError) as e:
@@ -474,6 +481,111 @@ def setup_wifi_adb_via_usb(preferred_serial="", adb_path=None, port=5555):
     address = f"{ip}:{port}"
     ok, message = connect_wifi_adb(address, adb_path, port)
     return ok, message, address
+
+
+ADB_MDNS_ENV = {"ADB_MDNS_OPENSCREEN": "1"}
+
+
+def make_qr_pair_payload():
+    """Данные для QR-сопряжения ADB: имя mDNS-сервиса телефона и одноразовый пароль."""
+    service_name = "adb-bsdh-" + secrets.token_hex(4)
+    password = "".join(secrets.choice("0123456789") for _ in range(6))
+    payload = f"WIFI:T:ADB;S:{service_name};P:{password};;"
+    return service_name, password, payload
+
+
+def adb_mdns_services(adb_path=None):
+    code, out, err = _run_adb(["mdns", "services"], adb_path, timeout=12, env=ADB_MDNS_ENV)
+    if code != 0:
+        return {}, err or out or "adb mdns services завершился с ошибкой"
+    services = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) < 3:
+            continue
+        name, service, address = parts[0], parts[1], parts[2]
+        if service.startswith("_adb-tls-"):
+            services.setdefault(name, {})[service.rstrip(".")] = address
+    return services, ""
+
+
+def _ensure_adb_mdns(adb_path=None):
+    code, out, _ = _run_adb(["mdns", "check"], adb_path, timeout=8, env=ADB_MDNS_ENV)
+    if code != 0 or "mdns daemon version" not in out.lower():
+        _run_adb(["kill-server"], adb_path, timeout=8, env=ADB_MDNS_ENV)
+        _run_adb(["start-server"], adb_path, timeout=20, env=ADB_MDNS_ENV)
+
+
+def pair_and_connect_wifi_qr(service_name, password, adb_path=None, report=None, timeout=90, cancel=None):
+    """Ждёт телефон, отсканировавший QR, спаривается с ним и подключает Wi-Fi ADB."""
+    report = report or (lambda _msg: None)
+    if not (adb_path or find_adb()):
+        return False, "adb не найден. Установите scrcpy/ADB или нажмите «Установить зависимости».", ""
+    _ensure_adb_mdns(adb_path)
+
+    deadline = time.time() + timeout
+    pair_addr = ""
+    while time.time() < deadline:
+        if cancel is not None and cancel.is_set():
+            return False, "Отменено.", ""
+        services, err = adb_mdns_services(adb_path)
+        if err:
+            time.sleep(1.0)
+            continue
+        pair_addr = services.get(service_name, {}).get("_adb-tls-pairing._tcp.", "")
+        if not pair_addr:
+            pairing = [
+                info["_adb-tls-pairing._tcp."]
+                for info in services.values()
+                if info.get("_adb-tls-pairing._tcp.")
+            ]
+            if len(pairing) == 1:
+                pair_addr = pairing[0]
+        if pair_addr:
+            break
+        time.sleep(1.0)
+    if not pair_addr:
+        return False, (
+            "Телефон не найден в сети. Убедитесь, что ПК и телефон в одной локальной сети "
+            "(Wi-Fi или LAN), на телефоне включена «Отладка по Wi-Fi» и QR отсканирован."
+        ), ""
+
+    report(f"Телефон найден: {pair_addr}. Сопрягаю…")
+    code, out, err = _run_adb(["pair", pair_addr, password], adb_path, timeout=30, env=ADB_MDNS_ENV)
+    pair_text = (out or err or "").strip()
+    if code != 0 or "successfully paired" not in pair_text.lower():
+        return False, f"Не удалось сопрячь телефон: {pair_text or 'adb pair завершился с ошибкой'}", ""
+
+    report("Сопряжение выполнено. Подключаю ADB по Wi-Fi…")
+    connect_deadline = time.time() + min(35, max(15, int(deadline - time.time())))
+    while time.time() < connect_deadline:
+        if cancel is not None and cancel.is_set():
+            return False, "Отменено.", ""
+        devices, _ = list_adb_devices(adb_path)
+        services, err = adb_mdns_services(adb_path)
+        if not err:
+            candidates = []
+            exact = services.get(service_name, {})
+            if exact.get("_adb-tls-connect._tcp."):
+                candidates.append(exact["_adb-tls-connect._tcp."])
+            for info in services.values():
+                addr = info.get("_adb-tls-connect._tcp.")
+                if addr and addr not in candidates:
+                    candidates.append(addr)
+            for addr in candidates:
+                if any(serial == addr and status == "device" for serial, status in devices):
+                    return True, f"Wi-Fi ADB подключён: {addr}", addr
+                code, out, err = _run_adb(["connect", addr], adb_path, timeout=15, env=ADB_MDNS_ENV)
+                devices, _ = list_adb_devices(adb_path)
+                if any(serial == addr and status == "device" for serial, status in devices):
+                    return True, f"Wi-Fi ADB подключён: {addr}", addr
+                if "unauthorized" in str(devices):
+                    return False, "Подтвердите разрешение на отладку на экране телефона.", addr
+        time.sleep(1.0)
+    return False, (
+        "Телефон спарен, но ADB не подключился автоматически. "
+        "Нажмите «Проверить» с IP телефона или повторите QR-подключение."
+    ), ""
 
 
 def probe_phone_connection(mode, address="", adb_path=None, port=5555):
@@ -681,6 +793,134 @@ class ModuleProcess:
                 proc.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 proc.kill()
+
+
+def _qr_pair_dialog_class(tk, messagebox):
+    """Окно «Подключение по QR»: QR для сопряжения ADB по Wi-Fi и инструкция снизу."""
+
+    class QrPairDialog(tk.Toplevel):
+        STEPS = (
+            "1. На телефоне откройте «Настройки» → «Параметры разработчика» → «Отладка по Wi-Fi».\n"
+            "2. Нажмите «Сопряжение устройства по QR-коду».\n"
+            "3. Наведите камеру телефона на код выше. ПК и телефон должны быть в одной локальной сети "
+            "(достаточно Wi-Fi на телефоне и LAN на ПК).\n"
+            "4. После сопряжения ADB подключится автоматически, и окно закроется."
+        )
+
+        def __init__(self, app, on_connected=None):
+            super().__init__(app)
+            self.app = app
+            self.on_connected = on_connected
+            self.cancel_event = threading.Event()
+            self.events = queue.Queue()
+            self._worker = None
+            self._img = None
+            self.title("Подключение по QR")
+            self.configure(bg=app.C["bg"])
+            self.resizable(False, False)
+            self.transient(app)
+            self.protocol("WM_DELETE_WINDOW", self._close)
+
+            pad = tk.Frame(self, bg=app.C["bg"])
+            pad.pack(fill="both", expand=True, padx=18, pady=14)
+
+            tk.Label(pad, text="Подключение по QR", bg=app.C["bg"], fg=app.C["text"],
+                     font=(app.FONT, 16, "bold"), anchor="w").pack(fill="x")
+            tk.Label(pad, text="Отсканируйте код камерой телефона в меню «Отладка по Wi-Fi».",
+                     bg=app.C["bg"], fg=app.C["muted"], font=(app.FONT, 10), anchor="w").pack(
+                fill="x", pady=(2, 10))
+
+            self.service_name, self.password, payload = make_qr_pair_payload()
+            qr_box = tk.Frame(pad, bg="#ffffff", highlightbackground=app.C["border"],
+                              highlightthickness=1, padx=10, pady=10)
+            qr_box.pack(pady=(0, 10))
+            try:
+                import segno  # вендорен в program/segno
+                qr = segno.make(payload, error="m")
+                buf = io.BytesIO()
+                qr.save(buf, kind="png", scale=8, border=4, dark="#000000", light="#ffffff")
+                self._img = tk.PhotoImage(data=base64.b64encode(buf.getvalue()).decode("ascii"))
+                tk.Label(qr_box, image=self._img, bg="#ffffff").pack()
+            except Exception as e:  # noqa: BLE001
+                tk.Label(qr_box, text=f"Не удалось построить QR: {e}", bg="#ffffff", fg="#b42334",
+                         font=(app.FONT, 10), wraplength=360, justify="left").pack(padx=12, pady=12)
+
+            tk.Label(pad, text=self.STEPS, bg=app.C["bg"], fg=app.C["text"], font=(app.FONT, 10),
+                     justify="left", anchor="w", wraplength=420).pack(fill="x")
+
+            self.status_label = tk.Label(pad, text="Ожидаю сканирование QR…", bg=app.C["bg"],
+                                         fg=app.C["muted"], font=(app.FONT, 10, "bold"),
+                                         justify="left", anchor="w", wraplength=420)
+            self.status_label.pack(fill="x", pady=(10, 10))
+
+            row = tk.Frame(pad, bg=app.C["bg"])
+            row.pack(fill="x")
+            self.close_btn = app._button(row, "Отмена", self._close, "chip")
+            self.close_btn.pack(side="right")
+
+            self.after(100, self._poll_events)
+            self.after(150, self._start)
+            self._center(app)
+
+        def _center(self, app):
+            self.update_idletasks()
+            try:
+                x = app.winfo_rootx() + max(0, (app.winfo_width() - self.winfo_width()) // 2)
+                y = app.winfo_rooty() + max(0, (app.winfo_height() - self.winfo_height()) // 2)
+                self.geometry(f"+{x}+{y}")
+            except tk.TclError:
+                pass
+
+        def _start(self):
+            if self.cancel_event.is_set() or not self.winfo_exists():
+                return
+
+            def report(msg):
+                self.events.put(("status", msg))
+
+            def work():
+                try:
+                    ok, msg, address = pair_and_connect_wifi_qr(
+                        self.service_name, self.password, report=report, cancel=self.cancel_event)
+                except Exception as e:  # noqa: BLE001
+                    ok, msg, address = False, f"Ошибка QR-подключения: {e}", ""
+                self.events.put(("done", ok, msg, address))
+
+            self._worker = threading.Thread(target=work, daemon=True)
+            self._worker.start()
+
+        def _poll_events(self):
+            if not self.winfo_exists():
+                return
+            try:
+                while True:
+                    ev = self.events.get_nowait()
+                    if ev[0] == "status":
+                        self.status_label.configure(text=ev[1], fg=self.app.C["text"])
+                    elif ev[0] == "done":
+                        _, ok, msg, address = ev
+                        if not self.winfo_exists():
+                            return
+                        if ok:
+                            self.status_label.configure(text=msg, fg=self.app.C["green"])
+                            if self.on_connected:
+                                self.on_connected(msg, address)
+                            self._close()
+                            return
+                        self.status_label.configure(text=msg, fg=self.app.C["red"])
+                        self.close_btn.configure(text="Закрыть")
+            except queue.Empty:
+                pass
+            self.after(100, self._poll_events)
+
+        def _close(self):
+            self.cancel_event.set()
+            try:
+                self.destroy()
+            except tk.TclError:
+                pass
+
+    return QrPairDialog
 
 
 def _token_help_dialog_class(tk, messagebox):
@@ -1677,6 +1917,8 @@ def build_launcher_class(tk, messagebox):
                 self.adb_address_entry.insert(0, conn["adbConnect"])
             self._button(addr_row, "Проверить", self._on_phone_check, "primary").pack(side="left", padx=(10, 0))
             self._button(addr_row, "Настроить Wi-Fi через USB", self._on_phone_setup_wifi, "chip").pack(side="left", padx=(8, 0))
+            self.adb_qr_btn = self._button(addr_row, "Подключение по QR", self._on_phone_qr, "chip")
+            _Tooltip(self.adb_qr_btn, "Показывает QR-код для сопряжения ADB по Wi-Fi. На телефоне откройте «Отладка по Wi-Fi» → «Сопряжение устройства по QR-коду».")
 
             self.phone_status = self._label(body, "Подключение не проверено", size=9, fg=C["muted"])
             self.phone_status.pack(fill="x", pady=(8, 0))
@@ -1932,10 +2174,14 @@ def build_launcher_class(tk, messagebox):
                 self.adb_mode_hint.configure(
                     text="Wi-Fi ADB: телефон и ПК в одной Wi-Fi сети. Введите IP:порт (обычно :5555) и нажмите «Проверить».")
                 self.adb_address_entry.configure(state="normal")
+                if not self.adb_qr_btn.winfo_manager():
+                    self.adb_qr_btn.pack(side="left", padx=(8, 0))
             else:
                 self.adb_mode_hint.configure(
                     text="USB: подключите телефон кабелем, включите «Отладка по USB» и подтвердите разрешение на экране.")
                 self.adb_address_entry.configure(state="disabled")
+                if self.adb_qr_btn.winfo_manager():
+                    self.adb_qr_btn.pack_forget()
 
         def _set_adb_mode(self, mode):
             mode = normalize_adb_mode(mode)
@@ -1983,6 +2229,22 @@ def build_launcher_class(tk, messagebox):
                 self._push(("phone_result", "wifi", ok, msg, address))
 
             threading.Thread(target=work, daemon=True).start()
+
+        def _on_phone_qr(self):
+            existing = getattr(self, "qr_dialog", None)
+            if existing is not None and existing.winfo_exists():
+                existing.lift()
+                existing.focus_set()
+                return
+            if normalize_adb_mode(self.adb_mode_var.get()) != "wifi":
+                self._set_adb_mode("wifi")
+            self._set_phone_status(True, "Ожидаю сканирование QR-кода на телефоне…")
+            QrPairDialog = _qr_pair_dialog_class(tk, messagebox)
+
+            def connected(msg, address):
+                self._apply_phone_result("wifi", True, msg, address)
+
+            self.qr_dialog = QrPairDialog(self, on_connected=connected)
 
         def _apply_phone_result(self, mode, ok, msg, address):
             mode = normalize_adb_mode(mode)

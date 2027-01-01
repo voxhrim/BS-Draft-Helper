@@ -247,6 +247,20 @@ html, body {
   gap: 6px;
 }
 
+.rank-badge {
+  min-width: 52px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid #4f86ff;
+  background: rgba(37, 99, 235, 0.22);
+  color: #dbeafe;
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1;
+  text-align: center;
+  white-space: nowrap;
+}
+
 .btn-chip, .btn-icon {
   background: #1f2e52;
   color: #fff;
@@ -351,7 +365,8 @@ html, body {
   inset: -4px;
   border-radius: 10px;
   background-image: var(--team-map-bg, none);
-  background-size: cover;
+  background-size: contain;
+  background-repeat: no-repeat;
   background-position: center;
   opacity: 0;
   pointer-events: none;
@@ -1866,7 +1881,8 @@ html, body {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
+  background: #0d1629;
 }
 .map-notice-caption {
   position: absolute;
